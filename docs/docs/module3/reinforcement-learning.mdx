@@ -1,0 +1,1107 @@
+---
+sidebar_position: 4
+---
+
+# Reinforcement Learning for Humanoid Motion
+
+## Introduction to Reinforcement Learning for Humanoids
+
+Reinforcement Learning (RL) has emerged as a powerful paradigm for developing complex behaviors in humanoid robots, particularly for locomotion, manipulation, and adaptive control. Unlike traditional control methods that rely on predefined models and controllers, RL enables humanoid robots to learn optimal behaviors through trial and error, adapting to their specific morphology and environment.
+
+For humanoid robots, RL offers several advantages:
+- **Learning complex behaviors** without explicit programming
+- **Adaptation to individual robot characteristics** 
+- **Robustness to disturbances** and environmental changes
+- **Generalization to new situations** and tasks
+- **Optimization of energy efficiency** and stability
+
+## RL Fundamentals for Robotics
+
+### Core RL Concepts
+
+In RL, an agent (the humanoid robot) interacts with an environment to maximize cumulative rewards. The key components are:
+
+- **State (s)**: The current situation of the robot (joint positions, velocities, IMU readings, etc.)
+- **Action (a)**: The control command sent to the robot
+- **Reward (r)**: The feedback signal indicating task success
+- **Policy (π)**: The strategy for selecting actions based on states
+- **Episode**: A complete trial from start state to terminal state
+
+### Markov Decision Process for Humanoids
+
+The humanoid control problem can be modeled as a Markov Decision Process (MDP):
+```
+S (States) = {joint_positions, joint_velocities, IMU_readings, target_pose, ...}
+A (Actions) = {joint_position_targets, joint_velocity_commands, ...}
+R (Rewards) = {stability_bonus, progress_reward, energy_efficiency, ...}
+P (Dynamics) = Robot physics and motor responses
+```
+
+## RL Algorithms for Humanoid Motion
+
+### Deep Deterministic Policy Gradient (DDPG)
+
+DDPG is well-suited for continuous control tasks like humanoid joint control:
+
+```python
+import torch
+import torch.nn as nn
+import torch.optim as optim
+import numpy as np
+import random
+from collections import deque
+import gym
+
+class Actor(nn.Module):
+    """Actor network that outputs actions"""
+    def __init__(self, state_dim, action_dim, max_action):
+        super(Actor, self).__init__()
+        
+        self.l1 = nn.Linear(state_dim, 256)
+        self.l2 = nn.Linear(256, 256)
+        self.l3 = nn.Linear(256, action_dim)
+        
+        self.max_action = max_action
+        
+    def forward(self, state):
+        a = torch.relu(self.l1(state))
+        a = torch.relu(self.l2(a))
+        return self.max_action * torch.tanh(self.l3(a))
+
+class Critic(nn.Module):
+    """Critic network that evaluates state-action pairs"""
+    def __init__(self, state_dim, action_dim):
+        super(Critic, self).__init__()
+        
+        # Q1 architecture
+        self.l1 = nn.Linear(state_dim + action_dim, 256)
+        self.l2 = nn.Linear(256, 256)
+        self.l3 = nn.Linear(256, 1)
+        
+        # Q2 architecture
+        self.l4 = nn.Linear(state_dim + action_dim, 256)
+        self.l5 = nn.Linear(256, 256)
+        self.l6 = nn.Linear(256, 1)
+        
+    def forward(self, state, action):
+        sa = torch.cat([state, action], 1)
+        
+        q1 = torch.relu(self.l1(sa))
+        q1 = torch.relu(self.l2(q1))
+        q1 = self.l3(q1)
+        
+        q2 = torch.relu(self.l4(sa))
+        q2 = torch.relu(self.l5(q2))
+        q2 = self.l6(q2)
+        
+        return q1, q2
+    
+    def Q1(self, state, action):
+        sa = torch.cat([state, action], 1)
+        
+        q1 = torch.relu(self.l1(sa))
+        q1 = torch.relu(self.l2(q1))
+        q1 = self.l3(q1)
+        
+        return q1
+
+class DDPGAgent:
+    def __init__(self, state_dim, action_dim, max_action, device):
+        self.device = device
+        self.actor = Actor(state_dim, action_dim, max_action).to(device)
+        self.actor_target = Actor(state_dim, action_dim, max_action).to(device)
+        self.actor_target.load_state_dict(self.actor.state_dict())
+        self.actor_optimizer = optim.Adam(self.actor.parameters(), lr=1e-4)
+        
+        self.critic = Critic(state_dim, action_dim).to(device)
+        self.critic_target = Critic(state_dim, action_dim).to(device)
+        self.critic_target.load_state_dict(self.critic.state_dict())
+        self.critic_optimizer = optim.Adam(self.critic.parameters(), lr=1e-3)
+        
+        self.max_action = max_action
+        self.replay_buffer = []
+        self.max_buffer_size = 1000000
+        self.batch_size = 100
+        self.gamma = 0.99  # Discount factor
+        self.tau = 0.005   # Soft update parameter
+        
+    def select_action(self, state):
+        """Select action with noise for exploration"""
+        state = torch.FloatTensor(state).to(self.device).unsqueeze(0)
+        action = self.actor(state).cpu().data.numpy().flatten()
+        
+        # Add noise for exploration
+        noise = np.random.normal(0, 0.1, size=action.shape)
+        action = action + noise
+        action = np.clip(action, -self.max_action, self.max_action)
+        
+        return action
+    
+    def train(self, replay_buffer, batch_size=100):
+        """Train the agent on a batch of experiences"""
+        if len(replay_buffer) < batch_size:
+            return
+        
+        # Sample batch from replay buffer
+        batch = random.sample(replay_buffer, batch_size)
+        state, action, next_state, reward, done = map(np.stack, zip(*batch))
+        
+        state = torch.FloatTensor(state).to(self.device)
+        action = torch.FloatTensor(action).to(self.device)
+        next_state = torch.FloatTensor(next_state).to(self.device)
+        reward = torch.FloatTensor(reward).to(self.device).unsqueeze(1)
+        done = torch.BoolTensor(done).to(self.device).unsqueeze(1)
+        
+        # Compute target Q-value
+        next_action = self.actor_target(next_state)
+        target_Q1, target_Q2 = self.critic_target(next_state, next_action)
+        target_Q = torch.min(target_Q1, target_Q2)
+        target_Q = reward + (self.gamma * target_Q * ~done)
+        
+        # Get current Q estimates
+        current_Q1, current_Q2 = self.critic(state, action)
+        
+        # Compute critic loss
+        critic_loss = nn.MSELoss()(current_Q1, target_Q) + nn.MSELoss()(current_Q2, target_Q)
+        
+        # Optimize critic
+        self.critic_optimizer.zero_grad()
+        critic_loss.backward()
+        self.critic_optimizer.step()
+        
+        # Compute actor loss
+        actor_loss = -self.critic.Q1(state, self.actor(state)).mean()
+        
+        # Optimize actor
+        self.actor_optimizer.zero_grad()
+        actor_loss.backward()
+        self.actor_optimizer.step()
+        
+        # Soft update target networks
+        for param, target_param in zip(self.critic.parameters(), self.critic_target.parameters()):
+            target_param.data.copy_(self.tau * param.data + (1 - self.tau) * target_param.data)
+        
+        for param, target_param in zip(self.actor.parameters(), self.actor_target.parameters()):
+            target_param.data.copy_(self.tau * param.data + (1 - self.tau) * target_param.data)
+```
+
+### Twin Delayed DDPG (TD3)
+
+TD3 addresses overestimation bias in DDPG:
+
+```python
+class TD3Agent:
+    def __init__(self, state_dim, action_dim, max_action, device):
+        self.device = device
+        
+        # Actor and target networks
+        self.actor = Actor(state_dim, action_dim, max_action).to(device)
+        self.actor_target = Actor(state_dim, action_dim, max_action).to(device)
+        self.actor_target.load_state_dict(self.actor.state_dict())
+        self.actor_optimizer = optim.Adam(self.actor.parameters(), lr=1e-4)
+        
+        # Critic networks (twin)
+        self.critic = Critic(state_dim, action_dim).to(device)
+        self.critic_target = Critic(state_dim, action_dim).to(device)
+        self.critic_target.load_state_dict(self.critic.state_dict())
+        self.critic_optimizer = optim.Adam(self.critic.parameters(), lr=1e-3)
+        
+        self.max_action = max_action
+        self.noise_std = 0.2
+        self.noise_clip = 0.5
+        self.policy_freq = 2  # Update policy every 2 critic updates
+        self.total_it = 0
+        
+    def select_action(self, state, add_noise=True):
+        """Select action with optional target policy smoothing"""
+        state = torch.FloatTensor(state).to(self.device).unsqueeze(0)
+        action = self.actor(state).cpu().data.numpy().flatten()
+        
+        if add_noise:
+            noise = np.random.normal(0, self.max_action * 0.1, size=action.shape)
+            action = action + noise
+            action = np.clip(action, -self.max_action, self.max_action)
+        
+        return action
+    
+    def train(self, replay_buffer, batch_size=256):
+        """Train the TD3 agent"""
+        for it in range(batch_size // 2):  # Critic updates
+            # Sample replay buffer
+            batch = random.sample(replay_buffer, batch_size)
+            state, action, next_state, reward, done = map(np.stack, zip(*batch))
+            
+            state = torch.FloatTensor(state).to(self.device)
+            action = torch.FloatTensor(action).to(self.device)
+            next_state = torch.FloatTensor(next_state).to(self.device)
+            reward = torch.FloatTensor(reward).to(self.device).unsqueeze(1)
+            done = torch.BoolTensor(done).to(self.device).unsqueeze(1)
+            
+            # Select action according to policy and add clipped noise
+            noise = torch.FloatTensor(action).data.normal_(0, self.noise_std).to(self.device)
+            noise = noise.clamp(-self.noise_clip, self.noise_clip)
+            next_action = self.actor_target(next_state) + noise
+            next_action = next_action.clamp(-self.max_action, self.max_action)
+            
+            # Compute target Q-value
+            target_Q1, target_Q2 = self.critic_target(next_state, next_action)
+            target_Q = torch.min(target_Q1, target_Q2)
+            target_Q = reward + (self.gamma * target_Q * ~done)
+            
+            # Get current Q estimates
+            current_Q1, current_Q2 = self.critic(state, action)
+            
+            # Compute critic loss
+            critic_loss = nn.MSELoss()(current_Q1, target_Q) + nn.MSELoss()(current_Q2, target_Q)
+            
+            # Optimize critic
+            self.critic_optimizer.zero_grad()
+            critic_loss.backward()
+            self.critic_optimizer.step()
+            
+            # Delayed policy updates
+            if self.total_it % self.policy_freq == 0:
+                # Compute actor loss
+                actor_loss = -self.critic.Q1(state, self.actor(state)).mean()
+                
+                # Optimize actor
+                self.actor_optimizer.zero_grad()
+                actor_loss.backward()
+                self.actor_optimizer.step()
+                
+                # Soft update target networks
+                for param, target_param in zip(self.critic.parameters(), self.critic_target.parameters()):
+                    target_param.data.copy_(self.tau * param.data + (1 - self.tau) * target_param.data)
+                
+                for param, target_param in zip(self.actor.parameters(), self.actor_target.parameters()):
+                    target_param.data.copy_(self.tau * param.data + (1 - self.tau) * target_param.data)
+            
+            self.total_it += 1
+```
+
+## Humanoid-Specific RL Environments
+
+### Balance Control Environment
+
+```python
+import gym
+from gym import spaces
+import numpy as np
+import math
+
+class HumanoidBalanceEnv(gym.Env):
+    """Gym environment for humanoid balance control"""
+    
+    def __init__(self):
+        super(HumanoidBalanceEnv, self).__init__()
+        
+        # Action space: joint position targets (simplified 12 DoF)
+        self.action_space = spaces.Box(
+            low=-0.5, high=0.5, shape=(12,), dtype=np.float32
+        )
+        
+        # Observation space: joint positions, velocities, IMU readings
+        self.observation_space = spaces.Box(
+            low=-np.inf, high=np.inf, shape=(36,), dtype=np.float32
+        )
+        
+        # Robot parameters
+        self.max_steps = 1000
+        self.current_step = 0
+        self.dt = 0.02  # 50Hz control rate
+        
+        # Initial state
+        self.reset()
+    
+    def reset(self):
+        """Reset the environment to initial state"""
+        # Random initial joint positions near neutral
+        self.joint_positions = np.random.uniform(-0.1, 0.1, size=(12,))
+        self.joint_velocities = np.zeros(12)
+        
+        # Initial pose (upright)
+        self.roll = np.random.uniform(-0.1, 0.1)
+        self.pitch = np.random.uniform(-0.1, 0.1)
+        self.yaw = 0.0
+        
+        self.angular_velocity = np.zeros(3)
+        self.linear_acceleration = np.array([0, 0, 9.81])  # Gravity
+        
+        self.current_step = 0
+        
+        return self.get_observation()
+    
+    def get_observation(self):
+        """Get current observation state"""
+        obs = np.concatenate([
+            self.joint_positions,
+            self.joint_velocities,
+            [self.roll, self.pitch, self.yaw],
+            self.angular_velocity,
+            self.linear_acceleration,
+            [self.current_step / self.max_steps]  # Normalized time
+        ])
+        return obs
+    
+    def step(self, action):
+        """Execute one step in the environment"""
+        # Apply action (joint position targets with PD control simulation)
+        kp = 100.0  # Position gain
+        kd = 10.0   # Velocity gain
+        
+        # Simulate PD control
+        position_error = action - self.joint_positions
+        desired_velocity = kp * position_error
+        velocity_error = desired_velocity - self.joint_velocities
+        
+        # Apply control with some delays and noise
+        control_effort = kd * velocity_error
+        control_effort += np.random.normal(0, 0.1, size=control_effort.shape)  # Add noise
+        
+        # Update joint velocities and positions
+        self.joint_velocities += control_effort * self.dt
+        self.joint_positions += self.joint_velocities * self.dt
+        
+        # Update IMU simulation with some balance dynamics
+        self.update_balance_dynamics()
+        
+        # Calculate reward
+        reward = self.calculate_reward()
+        
+        # Check termination conditions
+        done = self.is_terminal()
+        self.current_step += 1
+        
+        info = {}
+        return self.get_observation(), reward, done, info
+    
+    def update_balance_dynamics(self):
+        """Simulate balance dynamics with IMU feedback"""
+        # Simplified balance model
+        # This would connect to a physics simulator in real implementation
+        
+        # Update angular velocities based on control and disturbances
+        self.angular_velocity[0] += np.random.uniform(-0.1, 0.1)  # Roll rate
+        self.angular_velocity[1] += np.random.uniform(-0.1, 0.1)  # Pitch rate
+        self.angular_velocity[2] += np.random.uniform(-0.05, 0.05)  # Yaw rate
+        
+        # Update orientation
+        self.roll += self.angular_velocity[0] * self.dt
+        self.pitch += self.angular_velocity[1] * self.dt
+        self.yaw += self.angular_velocity[2] * self.dt
+        
+        # Simulate accelerometer readings (simplified)
+        self.linear_acceleration[0] = 9.81 * math.sin(self.pitch) + np.random.normal(0, 0.01)
+        self.linear_acceleration[1] = -9.81 * math.sin(self.roll) + np.random.normal(0, 0.01)
+        self.linear_acceleration[2] = 9.81 * math.cos(self.roll) * math.cos(self.pitch) + np.random.normal(0, 0.01)
+    
+    def calculate_reward(self):
+        """Calculate reward based on balance performance"""
+        # Reward for staying upright
+        upright_reward = math.cos(self.roll) * math.cos(self.pitch)
+        
+        # Penalty for excessive tilt
+        tilt_penalty = max(0, abs(self.roll) - 0.5) + max(0, abs(self.pitch) - 0.5)
+        
+        # Penalty for excessive angular velocity
+        angular_vel_penalty = np.sum(np.abs(self.angular_velocity) ** 2) * 0.1
+        
+        # Small reward for staying alive
+        alive_bonus = 0.1
+        
+        total_reward = upright_reward - tilt_penalty * 10 - angular_vel_penalty + alive_bonus
+        return max(-10, min(10, total_reward))  # Clip reward
+    
+    def is_terminal(self):
+        """Check if the episode should terminate"""
+        # Terminate if robot falls too far
+        if abs(self.roll) > 1.0 or abs(self.pitch) > 1.0:
+            return True
+            
+        # Terminate if reached max steps
+        if self.current_step >= self.max_steps:
+            return True
+            
+        return False
+```
+
+### Locomotion Environment
+
+```python
+class HumanoidLocomotionEnv(gym.Env):
+    """Environment for humanoid walking/locomotion learning"""
+    
+    def __init__(self, terrain_type='flat'):
+        super(HumanoidLocomotionEnv, self).__init__()
+        
+        # Action space: 12 DoF (6 for each leg)
+        self.action_space = spaces.Box(
+            low=-0.5, high=0.5, shape=(12,), dtype=np.float32
+        )
+        
+        # Observation space
+        obs_dim = 12 + 12 + 6 + 3 + 1  # positions + velocities + IMU + com + progress
+        self.observation_space = spaces.Box(
+            low=-np.inf, high=np.inf, shape=(obs_dim,), dtype=np.float32
+        )
+        
+        self.terrain_type = terrain_type
+        self.target_velocity = 0.5  # Target forward velocity (m/s)
+        self.max_episode_length = 1000
+        self.current_step = 0
+        
+        self.reset()
+    
+    def reset(self):
+        """Reset environment to initial state"""
+        self.current_step = 0
+        self.forward_distance = 0.0
+        self.current_velocity = 0.0
+        self.foot_contacts = np.zeros(2)  # Left and right foot contact
+        
+        # Initialize robot state
+        self.joint_positions = np.zeros(12)  # Neutral position
+        self.joint_velocities = np.zeros(12)
+        
+        # Balance state
+        self.com_position = np.array([0.0, 0.0, 0.8])  # Center of mass
+        self.com_velocity = np.array([0.0, 0.0, 0.0])
+        
+        self.roll, self.pitch, self.yaw = 0.0, 0.0, 0.0
+        self.angular_velocity = np.zeros(3)
+        
+        return self.get_observation()
+    
+    def get_observation(self):
+        """Get current observation"""
+        obs = np.concatenate([
+            self.joint_positions,
+            self.joint_velocities,
+            [self.roll, self.pitch, self.yaw],
+            self.angular_velocity,
+            self.com_position,
+            [self.forward_distance / 10.0],  # Normalized forward progress
+        ])
+        return obs
+    
+    def step(self, action):
+        """Execute step with action"""
+        # Apply action to simulated robot
+        self.apply_action(action)
+        
+        # Update robot dynamics
+        self.update_dynamics()
+        
+        # Calculate reward
+        reward = self.calculate_locomotion_reward()
+        
+        # Check termination
+        done = self.is_terminal()
+        self.current_step += 1
+        
+        info = {
+            'forward_velocity': self.current_velocity,
+            'com_height': self.com_position[2],
+            'step_count': self.current_step
+        }
+        
+        return self.get_observation(), reward, done, info
+    
+    def apply_action(self, action):
+        """Apply action to robot (simulated control)"""
+        # In a real implementation, this would interface with actual control
+        # For simulation, we'll model the effect
+        desired_joint_positions = self.joint_positions + action * 0.02
+        
+        # PD control simulation
+        kp = 200.0
+        kd = 20.0
+        
+        position_error = desired_joint_positions - self.joint_positions
+        velocity_error = -self.joint_velocities  # Assuming desired velocity is 0
+        
+        joint_torques = kp * position_error + kd * velocity_error
+        joint_acceleration = joint_torques / 1.0  # Simplified inertia
+        
+        self.joint_velocities += joint_acceleration * 0.02
+        self.joint_positions += self.joint_velocities * 0.02
+    
+    def update_dynamics(self):
+        """Update robot dynamics based on control and physics"""
+        # Simplified dynamics update
+        # This would be much more complex in a real physics simulator
+        
+        # Update center of mass based on leg positions and balance
+        # Simplified for this example
+        self.com_position[0] += self.current_velocity * 0.02  # Forward motion
+        self.forward_distance = self.com_position[0]
+        
+        # Update velocity based on control and balance
+        self.current_velocity = self.forward_distance / (self.current_step * 0.02 + 0.001)
+    
+    def calculate_locomotion_reward(self):
+        """Calculate reward for locomotion task"""
+        # Reward for forward velocity matching target
+        velocity_reward = -abs(self.current_velocity - self.target_velocity) * 2
+        
+        # Reward for staying upright (penalty for tilt)
+        tilt_penalty = (abs(self.roll) + abs(self.pitch)) * 5
+        
+        # Reward for maintaining reasonable COM height
+        height_deviation = abs(self.com_position[2] - 0.8)
+        height_penalty = height_deviation * 3
+        
+        # Small alive bonus
+        alive_bonus = 0.1
+        
+        # Penalty for falling
+        fall_penalty = 0.0
+        if abs(self.roll) > 0.7 or abs(self.pitch) > 0.7:
+            fall_penalty = -5.0
+        
+        total_reward = velocity_reward - tilt_penalty - height_penalty + alive_bonus + fall_penalty
+        return total_reward
+    
+    def is_terminal(self):
+        """Check termination conditions"""
+        # Fall termination
+        if abs(self.roll) > 1.0 or abs(self.pitch) > 1.0:
+            return True
+            
+        # Episode length termination
+        if self.current_step >= self.max_episode_length:
+            return True
+            
+        return False
+```
+
+## Training Framework
+
+### RL Training Loop
+
+```python
+import torch
+import numpy as np
+from collections import deque
+import matplotlib.pyplot as plt
+
+class RLTrainingFramework:
+    def __init__(self, agent, env, device='cuda' if torch.cuda.is_available() else 'cpu'):
+        self.agent = agent
+        self.env = env
+        self.device = device
+        
+        # Training parameters
+        self.max_episodes = 3000
+        self.max_steps_per_episode = 1000
+        self.update_after = 1000
+        self.update_every = 10
+        self.batch_size = 100
+        
+        # Replay buffer
+        self.replay_buffer = deque(maxlen=1000000)
+        
+        # Tracking
+        self.episode_rewards = []
+        self.episode_lengths = []
+        self.average_rewards = []
+    
+    def train(self):
+        """Main training loop"""
+        scores_deque = deque(maxlen=100)
+        scores = []
+        
+        for episode in range(self.max_episodes):
+            state = self.env.reset()
+            episode_reward = 0
+            episode_steps = 0
+            
+            for step in range(self.max_steps_per_episode):
+                # Select action
+                action = self.agent.select_action(state)
+                
+                # Take action in environment
+                next_state, reward, done, info = self.env.step(action)
+                
+                # Store experience in replay buffer
+                self.replay_buffer.append((state, action, next_state, reward, done))
+                
+                # Update state
+                state = next_state
+                episode_reward += reward
+                episode_steps += 1
+                
+                # Update agent if enough experiences collected
+                if len(self.replay_buffer) > self.update_after:
+                    if step % self.update_every == 0:
+                        self.agent.train(self.replay_buffer, self.batch_size)
+                
+                if done:
+                    break
+            
+            scores_deque.append(episode_reward)
+            scores.append(episode_reward)
+            
+            # Log progress
+            if episode % 10 == 0:
+                avg_score = np.mean(scores_deque)
+                self.average_rewards.append(avg_score)
+                
+                print(f'Episode {episode}, Average Score: {avg_score:.2f}, Episode Reward: {episode_reward:.2f}')
+        
+        return scores, self.average_rewards
+    
+    def evaluate_agent(self, num_episodes=10):
+        """Evaluate trained agent"""
+        self.agent.eval()  # Set to evaluation mode
+        
+        total_rewards = []
+        for episode in range(num_episodes):
+            state = self.env.reset()
+            episode_reward = 0
+            done = False
+            
+            while not done:
+                # Use deterministic action (no exploration noise)
+                action = self.agent.select_action(state, add_noise=False)
+                state, reward, done, info = self.env.step(action)
+                episode_reward += reward
+            
+            total_rewards.append(episode_reward)
+            print(f'Evaluation Episode {episode}: Reward = {episode_reward:.2f}')
+        
+        avg_reward = np.mean(total_rewards)
+        print(f'Average Evaluation Reward: {avg_reward:.2f}')
+        return avg_reward
+```
+
+## Sim-to-Real Transfer Techniques
+
+### Domain Randomization
+
+```python
+class DomainRandomization:
+    """Apply domain randomization to improve sim-to-real transfer"""
+    
+    def __init__(self, env):
+        self.env = env
+        
+        # Randomization ranges
+        self.mass_range = [0.8, 1.2]  # 80% to 120% of nominal mass
+        self.friction_range = [0.5, 1.5]  # Friction coefficient range
+        self.control_delay_range = [0, 0.02]  # 0-20ms delay
+        self.sensor_noise_range = [0.0, 0.05]  # Noise level
+        
+    def randomize_environment(self):
+        """Randomize environment parameters"""
+        # Randomize robot mass
+        mass_multiplier = np.random.uniform(*self.mass_range)
+        
+        # Randomize friction coefficients
+        friction = np.random.uniform(*self.friction_range)
+        
+        # Randomize control delay
+        control_delay = np.random.uniform(*self.control_delay_range)
+        
+        # Randomize sensor noise
+        sensor_noise_level = np.random.uniform(*self.sensor_noise_range)
+        
+        # Apply randomization to environment
+        self.env.randomization_params = {
+            'mass_mult': mass_multiplier,
+            'friction': friction,
+            'control_delay': control_delay,
+            'sensor_noise': sensor_noise_level
+        }
+        
+        return self.env.randomization_params
+    
+    def step_with_randomization(self, action):
+        """Step environment with randomization"""
+        # Apply randomization effects to action
+        action = self.add_control_delay(action)
+        action = self.add_actuator_noise(action)
+        
+        # Get observation with sensor noise
+        obs, reward, done, info = self.env.step(action)
+        obs = self.add_sensor_noise(obs)
+        
+        return obs, reward, done, info
+    
+    def add_control_delay(self, action):
+        """Add random control delay"""
+        if hasattr(self, 'delay_queue'):
+            self.delay_queue.append(action)
+            if len(self.delay_queue) > self.delay_steps:
+                return self.delay_queue.popleft()
+        return action
+    
+    def add_actuator_noise(self, action):
+        """Add noise to actuator commands"""
+        noise_level = self.env.randomization_params.get('sensor_noise', 0.01)
+        noise = np.random.normal(0, noise_level, size=action.shape)
+        return action + noise
+    
+    def add_sensor_noise(self, observation):
+        """Add noise to sensor observations"""
+        noise_level = self.env.randomization_params.get('sensor_noise', 0.01)
+        noise = np.random.normal(0, noise_level, size=observation.shape)
+        return observation + noise
+```
+
+### System Identification
+
+```python
+class SystemIdenfitication:
+    """System identification for sim-to-real transfer"""
+    
+    def __init__(self, robot_model):
+        self.model = robot_model
+        self.parameters = {}
+        
+    def identify_joint_friction(self, joint_name):
+        """Identify friction parameters for a joint"""
+        # Apply known torques and measure resulting velocities
+        torques = np.linspace(0, 5, 100)
+        velocities = []
+        
+        for tau in torques:
+            # Command robot with torque
+            vel = self.measure_velocity(joint_name, tau)
+            velocities.append(vel)
+        
+        # Fit friction model: tau = tau_static + B * vel + C * sign(vel) * vel^2
+        velocities = np.array(velocities)
+        
+        # Use least squares to fit parameters
+        A = np.column_stack([np.ones(len(velocities)), velocities, np.sign(velocities) * velocities**2])
+        try:
+            params = np.linalg.lstsq(A, torques, rcond=None)[0]
+            self.parameters[f'{joint_name}_friction'] = {
+                'static': params[0],
+                'viscous': params[1], 
+                'coulomb': params[2]
+            }
+        except:
+            # Fallback to simple linear approximation
+            self.parameters[f'{joint_name}_friction'] = {
+                'static': 0.5,
+                'viscous': 0.1,
+                'coulomb': 0.0
+            }
+    
+    def update_simulation_model(self):
+        """Update simulation with identified parameters"""
+        for joint_name, friction_params in self.parameters.items():
+            joint_idx = self.get_joint_index(joint_name)
+            if joint_idx is not None:
+                # Update simulation friction parameters
+                self.model.joints[joint_idx].friction = friction_params['viscous']
+                self.model.joints[joint_idx].effort_limit = friction_params['static'] * 2.0
+```
+
+## Advanced RL Techniques
+
+### Curriculum Learning
+
+```python
+class CurriculumLearning:
+    """Implement curriculum learning for humanoid training"""
+    
+    def __init__(self, env):
+        self.env = env
+        self.current_level = 0
+        self.success_threshold = 0.8
+        self.level_progress = 0.0
+        self.levels = [
+            'balance_basic',
+            'balance_disturbance',
+            'balance_eyes_closed',
+            'stepping_stones',
+            'walking_flat',
+            'walking_slopes',
+            'walking_obstacles'
+        ]
+        
+    def should_advance_curriculum(self, episode_rewards):
+        """Determine if curriculum should advance"""
+        recent_rewards = episode_rewards[-100:] if len(episode_rewards) >= 100 else episode_rewards
+        if len(recent_rewards) == 0:
+            return False
+            
+        avg_reward = np.mean(recent_rewards)
+        success_rate = np.sum(np.array(recent_rewards) > 0) / len(recent_rewards)
+        
+        if success_rate >= self.success_threshold and avg_reward > 0:
+            self.level_progress = success_rate
+            return True
+        return False
+    
+    def adjust_environment_difficulty(self):
+        """Adjust environment based on current curriculum level"""
+        if self.current_level >= len(self.levels):
+            return  # Reached final level
+            
+        level = self.levels[self.current_level]
+        
+        if level == 'balance_basic':
+            # Minimal disturbances
+            self.env.disturbance_force = 0.1
+        elif level == 'balance_disturbance':
+            # Moderate disturbances
+            self.env.disturbance_force = 0.5
+        elif level == 'balance_eyes_closed':
+            # Remove visual feedback
+            self.env.use_vision = False
+        elif level == 'stepping_stones':
+            # Add stepping stones challenge
+            self.env.terrain = 'stepping_stones'
+        elif level == 'walking_flat':
+            # Basic walking
+            self.env.terrain = 'flat'
+            self.env.target_velocity = 0.2
+        elif level == 'walking_slopes':
+            # Walking on slopes
+            self.env.terrain = 'slopes'
+            self.env.target_velocity = 0.3
+        elif level == 'walking_obstacles':
+            # Walking with obstacles
+            self.env.terrain = 'obstacles'
+            self.env.target_velocity = 0.4
+```
+
+### Transfer Learning
+
+```python
+class TransferLearning:
+    """Framework for transferring learned behaviors"""
+    
+    def __init__(self, source_agent, target_env):
+        self.source_agent = source_agent
+        self.target_env = target_env
+        
+    def fine_tune_agent(self, num_episodes=500):
+        """Fine-tune source agent on target environment"""
+        # Keep learned representations but adapt to new environment
+        # Lower learning rate for fine-tuning
+        self.source_agent.learning_rate = 1e-5
+        
+        # Continue training on target environment
+        trainer = RLTrainingFramework(self.source_agent, self.target_env)
+        scores, avg_scores = trainer.train()
+        
+        return scores, avg_scores
+    
+    def policy_extraction(self, behavior_name):
+        """Extract learned behaviors for reuse"""
+        # Extract specific behavior patterns
+        behavior_patterns = {}
+        
+        # For locomotion, extract gait patterns
+        if 'locomotion' in behavior_name:
+            behavior_patterns['gait_cycle'] = self.extract_gait_pattern()
+            behavior_patterns['foot_placement'] = self.extract_foot_placement()
+        
+        # For balance, extract reflex patterns
+        elif 'balance' in behavior_name:
+            behavior_patterns['reflex_response'] = self.extract_reflex_response()
+        
+        return behavior_patterns
+    
+    def extract_gait_pattern(self):
+        """Extract learned gait patterns"""
+        # Run agent and record joint position patterns
+        state = self.target_env.reset()
+        joint_positions_history = []
+        
+        for _ in range(200):  # Record one gait cycle
+            action = self.source_agent.select_action(state)
+            state, _, _, _ = self.target_env.step(action)
+            joint_positions_history.append(state[:12])  # First 12 are joint positions
+        
+        return np.array(joint_positions_history)
+```
+
+## GPU-Accelerated Training
+
+### Parallel Training Environments
+
+```python
+import multiprocessing as mp
+from multiprocessing import Process, Queue
+import torch.multiprocessing as tmp
+
+def worker_process(env_constructor, agent_state_dict, result_queue, worker_id):
+    """Worker process for parallel environment training"""
+    # Each worker needs its own environment and agent
+    env = env_constructor()
+    agent = create_agent()  # Create new agent instance
+    agent.load_state_dict(agent_state_dict)  # Load shared parameters
+    
+    # Train on this worker's environment
+    episode_rewards = []
+    for episode in range(100):  # Train for 100 episodes per worker
+        state = env.reset()
+        total_reward = 0
+        
+        for step in range(1000):
+            action = agent.select_action(state)
+            next_state, reward, done, _ = env.step(action)
+            
+            # Store experience and update
+            agent.store_experience(state, action, reward, next_state, done)
+            if len(agent.replay_buffer) > 1000:
+                agent.update()
+            
+            state = next_state
+            total_reward += reward
+            
+            if done:
+                break
+        
+        episode_rewards.append(total_reward)
+    
+    # Return results to main process
+    result_queue.put((worker_id, episode_rewards, agent.get_state_dict()))
+
+class ParallelTraining:
+    """Framework for parallel RL training"""
+    
+    def __init__(self, num_workers=8):
+        self.num_workers = num_workers
+        self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    
+    def train_parallel(self, env_constructor, initial_agent):
+        """Train agent using parallel environments"""
+        processes = []
+        result_queue = Queue()
+        
+        # Start worker processes
+        for i in range(self.num_workers):
+            p = Process(
+                target=worker_process,
+                args=(env_constructor, initial_agent.state_dict(), result_queue, i)
+            )
+            p.start()
+            processes.append(p)
+        
+        # Collect results from workers
+        worker_results = []
+        for _ in range(self.num_workers):
+            worker_results.append(result_queue.get())
+        
+        # Wait for all processes to complete
+        for p in processes:
+            p.join()
+        
+        # Aggregate results and update main agent
+        aggregated_rewards = []
+        for worker_id, rewards, agent_state in worker_results:
+            aggregated_rewards.extend(rewards)
+        
+        return aggregated_rewards
+```
+
+## Validation and Evaluation
+
+### Performance Metrics
+
+```python
+class RLPerformanceEvaluator:
+    """Evaluate RL agent performance"""
+    
+    def __init__(self, agent, env):
+        self.agent = agent
+        self.env = env
+        
+    def evaluate_locomotion_metrics(self, num_trials=50):
+        """Evaluate locomotion-specific metrics"""
+        metrics = {
+            'forward_velocity': [],
+            'energy_efficiency': [],
+            'balance_stability': [],
+            'step_success_rate': [],
+            'fall_rate': []
+        }
+        
+        for trial in range(num_trials):
+            state = self.env.reset()
+            trial_data = {
+                'velocities': [],
+                'positions': [],
+                'joint_torques': [],
+                'com_positions': []
+            }
+            
+            done = False
+            while not done:
+                action = self.agent.select_action(state, add_noise=False)
+                state, reward, done, info = self.env.step(action)
+                
+                # Collect data for metrics
+                trial_data['velocities'].append(info.get('velocity', 0))
+                trial_data['positions'].append(info.get('position', [0,0,0]))
+                trial_data['joint_torques'].append(action)  # Approximation
+                
+            # Calculate metrics for this trial
+            if trial_data['velocities']:
+                avg_velocity = np.mean(trial_data['velocities'])
+                metrics['forward_velocity'].append(avg_velocity)
+                
+                # Energy efficiency (simplified)
+                avg_torque = np.mean([np.mean(abs(tq)) for tq in trial_data['joint_torques']])
+                efficiency = avg_velocity / (avg_torque + 0.001)  # Avoid division by zero
+                metrics['energy_efficiency'].append(efficiency)
+                
+                # Balance stability (how much COM deviated)
+                com_deviation = np.std([pos[1] for pos in trial_data['positions']])  # Lateral deviation
+                stability_score = 1.0 / (com_deviation + 0.001)
+                metrics['balance_stability'].append(stability_score)
+        
+        # Calculate final metrics
+        final_metrics = {}
+        for key, values in metrics.items():
+            if values:
+                final_metrics[key] = {
+                    'mean': np.mean(values),
+                    'std': np.std(values),
+                    'min': np.min(values),
+                    'max': np.max(values)
+                }
+            else:
+                final_metrics[key] = {'mean': 0, 'std': 0, 'min': 0, 'max': 0}
+        
+        return final_metrics
+    
+    def stress_test_agent(self, test_conditions):
+        """Stress test agent under various conditions"""
+        results = {}
+        
+        for condition_name, condition_params in test_conditions.items():
+            # Apply condition to environment
+            self.apply_condition(condition_params)
+            
+            # Evaluate performance under condition
+            performance = self.evaluate_locomotion_metrics(num_trials=10)
+            results[condition_name] = performance
+        
+        return results
+    
+    def apply_condition(self, params):
+        """Apply specific testing condition to environment"""
+        # For example: add external disturbances, change terrain, etc.
+        pass
+```
+
+## Hands-On Exercise
+
+Implement a reinforcement learning system for humanoid balance control:
+
+1. Create a simulated humanoid environment with physics that includes joint limits, actuator dynamics, and IMU sensors
+2. Implement a DDPG or TD3 agent for balance control
+3. Design an appropriate reward function that encourages upright posture while penalizing excessive joint movements
+4. Implement domain randomization to improve sim-to-real transfer
+5. Train the agent to maintain balance under various initial conditions and external disturbances
+6. Evaluate the trained agent and analyze its performance metrics
+
+For the locomotion task, extend the environment to include forward walking and implement curriculum learning to gradually increase the difficulty from simple balancing to walking forward.

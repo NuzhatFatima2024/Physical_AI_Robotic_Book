@@ -1,0 +1,1059 @@
+---
+sidebar_position: 5
+---
+
+# Sim-to-Real Transfer Techniques
+
+## Introduction to Sim-to-Real Transfer
+
+Sim-to-real transfer is a critical challenge in humanoid robotics, where behaviors learned in simulation must function effectively on physical robots. The reality gap—the difference between simulated and real environments—presents numerous challenges including:
+
+- **Dynamics mismatch**: Differences in friction, compliance, and inertial properties
+- **Sensor noise and delay**: Real sensors have noise, latency, and limited resolution
+- **Actuator limitations**: Real actuators have delays, saturation limits, and backlash
+- **Environmental conditions**: Lighting, temperature, and surface variations
+- **Modeling inaccuracies**: Simplified models in simulation vs. complex real systems
+
+Successfully bridging this gap is essential for humanoid robots, where physical training is costly, time-consuming, and potentially dangerous.
+
+## Understanding the Reality Gap
+
+### Types of Reality Gaps
+
+The reality gap manifests in several distinct forms:
+
+1. **Systematic Gap**: Consistent differences between simulation and reality (e.g., consistently higher friction in simulation)
+2. **Stochastic Gap**: Random variations that exist in reality but not in simulation
+3. **Temporal Gap**: Differences in timing, delays, and synchronization
+4. **Sensory Gap**: Mismatches in sensor readings and perception capabilities
+
+### Quantifying the Reality Gap
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+class RealityGapQuantifier:
+    def __init__(self, sim_data, real_data):
+        self.sim_data = sim_data
+        self.real_data = real_data
+        
+    def calculate_systematic_gap(self):
+        """Calculate systematic differences between sim and real"""
+        # Mean difference
+        mean_diff = np.mean(np.abs(self.real_data - self.sim_data))
+        
+        # Bias in measurements
+        bias = np.mean(self.real_data) - np.mean(self.sim_data)
+        
+        return {
+            'mean_difference': mean_diff,
+            'bias': bias,
+            'std_difference': np.std(np.abs(self.real_data - self.sim_data))
+        }
+    
+    def calculate_stochastic_gap(self):
+        """Calculate stochastic variations in the gap"""
+        # Variance of the differences
+        diff_variance = np.var(self.real_data - self.sim_data)
+        
+        # Signal-to-noise ratio concept for the gap
+        signal_power = np.var(self.real_data)
+        noise_power = diff_variance
+        snr = 10 * np.log10(signal_power / (noise_power + 1e-10))
+        
+        return {
+            'variance': diff_variance,
+            'snr_db': snr,
+            'covariance': np.cov(self.sim_data, self.real_data)[0,1]
+        }
+    
+    def system_identification_gap(self):
+        """Identify systematic model differences"""
+        # Use system identification to find missing dynamics
+        # This is a simplified example - real system ID is more complex
+        
+        # Estimate linear relationship: real = A*sim + B + noise
+        A = np.polyfit(self.sim_data, self.real_data, 1)
+        
+        return {
+            'gain_correction': A[0],
+            'bias_correction': A[1],
+            'fit_error': np.mean((self.real_data - (A[0]*self.sim_data + A[1]))**2)
+        }
+```
+
+## Domain Randomization
+
+Domain randomization is one of the most effective techniques for improving sim-to-real transfer by exposing the learning algorithm to various conditions during training.
+
+### Basic Domain Randomization
+
+```python
+import random
+import numpy as np
+
+class DomainRandomization:
+    def __init__(self):
+        self.parameters = {
+            'mass_multiplier': (0.8, 1.2),      # 80-120% of nominal mass
+            'friction_coefficient': (0.5, 1.0), # Friction range
+            'control_delay': (0.0, 0.02),       # 0-20ms delay
+            'sensor_noise_std': (0.0, 0.05),    # Sensor noise range
+            'actuator_backlash': (0.0, 0.01),   # Joint backlash
+            'com_offset': (-0.02, 0.02),        # COM position offset
+        }
+    
+    def randomize_parameters(self):
+        """Randomize physics parameters for training"""
+        randomized_params = {}
+        
+        for param, (min_val, max_val) in self.parameters.items():
+            if 'noise' in param or 'offset' in param:
+                # For noise and offsets, use zero-centered randomization
+                if random.random() > 0.5:
+                    randomized_params[param] = random.uniform(min_val, max_val)
+                else:
+                    randomized_params[param] = random.uniform(-max_val, -min_val)
+            else:
+                # For positive parameters, use range randomization
+                randomized_params[param] = random.uniform(min_val, max_val)
+        
+        return randomized_params
+    
+    def apply_randomization(self, physics_params):
+        """Apply randomization to physics parameters"""
+        randomized_params = self.randomize_parameters()
+        
+        # Apply randomization to physics parameters
+        for key, value in randomized_params.items():
+            if key == 'mass_multiplier':
+                physics_params['mass'] *= value
+            elif key == 'friction_coefficient':
+                physics_params['friction'] = value
+            elif key == 'sensor_noise_std':
+                physics_params['sensor_noise_std'] = value
+            elif key == 'actuator_backlash':
+                physics_params['backlash'] = value
+            elif key == 'com_offset':
+                physics_params['com_offset'] = value
+        
+        return physics_params
+
+class RandomizedEnvironment:
+    def __init__(self):
+        self.domain_randomizer = DomainRandomization()
+        self.current_params = {}
+        
+    def reset_with_randomization(self):
+        """Reset environment with randomized parameters"""
+        self.current_params = self.domain_randomizer.apply_randomization(
+            self.get_default_physics_params()
+        )
+        return self._apply_params_to_simulation()
+    
+    def get_default_physics_params(self):
+        """Return default physics parameters"""
+        return {
+            'mass': 75.0,  # kg
+            'friction': 0.8,
+            'sensor_noise_std': 0.01,
+            'backlash': 0.0,
+            'com_offset': 0.0
+        }
+    
+    def _apply_params_to_simulation(self):
+        """Apply parameters to simulation (simulated method)"""
+        # This would connect to actual physics engine in practice
+        return self.current_params
+```
+
+### Advanced Domain Randomization
+
+```python
+class AdvancedDomainRandomization:
+    def __init__(self):
+        self.randomization_schedule = {
+            'early_training': ['mass', 'friction'],
+            'mid_training': ['mass', 'friction', 'actuator_delay'],
+            'late_training': ['mass', 'friction', 'actuator_delay', 'sensor_noise', 'disturbances']
+        }
+    
+    def adaptive_randomization(self, current_performance, training_phase):
+        """Adjust randomization based on performance"""
+        # Increase randomization when performance is high (overfitting risk)
+        # Decrease when performance is low (learning too hard conditions)
+        
+        base_range_multiplier = 1.0
+        
+        if current_performance > 0.9:  # Good performance
+            base_range_multiplier = 1.5  # Increase randomization to prevent overfitting
+        elif current_performance < 0.3:  # Poor performance  
+            base_range_multiplier = 0.7  # Reduce randomization to ease learning
+        
+        # Get appropriate parameters for current training phase
+        phase_params = self.randomization_schedule[training_phase]
+        
+        return {
+            param: self._adjust_range(param, base_range_multiplier) 
+            for param in phase_params
+        }
+    
+    def _adjust_range(self, param_name, multiplier):
+        """Adjust randomization range based on multiplier"""
+        base_ranges = {
+            'mass': (0.7, 1.3),
+            'friction': (0.4, 1.2),
+            'actuator_delay': (0, 0.03),
+            'sensor_noise': (0.0, 0.08),
+            'disturbances': (0.0, 5.0)
+        }
+        
+        if param_name in base_ranges:
+            min_val, max_val = base_ranges[param_name]
+            center = (min_val + max_val) / 2
+            range_size = (max_val - min_val) / 2
+            
+            new_min = center - range_size * multiplier
+            new_max = center + range_size * multiplier
+            
+            return (new_min, new_max)
+        else:
+            return (0.8, 1.2)  # Default range
+```
+
+## System Identification
+
+System identification is the process of determining the actual parameters of a physical system to improve simulation accuracy.
+
+### Online System Identification
+
+```python
+import numpy as np
+from scipy.optimize import minimize
+from sklearn.linear_model import Ridge
+import control  # python-control package
+
+class OnlineSystemIdentifier:
+    def __init__(self):
+        self.model_parameters = {}
+        self.data_buffer = []
+        self.buffer_size = 1000
+        
+    def collect_data(self, inputs, outputs, timestamps=None):
+        """Collect input-output data for system identification"""
+        if timestamps is None:
+            timestamps = np.arange(len(inputs))
+            
+        self.data_buffer.extend([
+            {'input': inp, 'output': out, 'time': t} 
+            for inp, out, t in zip(inputs, outputs, timestamps)
+        ])
+        
+        # Limit buffer size
+        if len(self.data_buffer) > self.buffer_size:
+            self.data_buffer = self.data_buffer[-self.buffer_size:]
+    
+    def identify_mass_and_inertia(self):
+        """Identify mass and inertia parameters"""
+        if len(self.data_buffer) < 100:
+            return None
+            
+        # Extract relevant data (simplified example)
+        forces = np.array([d['input'] for d in self.data_buffer])
+        accelerations = self._compute_accelerations()
+        
+        # Use least squares to estimate: F = m*a
+        # For multiple DoF, this becomes F = M*a where M is mass matrix
+        try:
+            if len(forces.shape) > 1 and forces.shape[1] > 1:
+                # Multi-DOF case
+                mass_matrix = np.linalg.lstsq(accelerations, forces, rcond=None)[0]
+            else:
+                # Single DOF case
+                mass = np.mean(forces / (accelerations + 1e-10))  # Avoid division by zero
+                mass_matrix = mass
+                
+            return mass_matrix
+        except:
+            return None
+    
+    def _compute_accelerations(self):
+        """Compute accelerations from position/velocity data"""
+        if len(self.data_buffer) < 3:
+            return np.zeros((1, 1))
+            
+        velocities = np.array([d['output'] for d in self.data_buffer])
+        
+        # Numerical differentiation to get accelerations
+        accelerations = np.diff(velocities, axis=0)
+        
+        # Remove the first value since diff reduces length by 1
+        return accelerations
+    
+    def identify_friction_parameters(self):
+        """Identify friction parameters (static, viscous, Coulomb)"""
+        if len(self.data_buffer) < 200:
+            return {'static': 0.5, 'viscous': 0.1, 'coulomb': 0.02}
+        
+        velocities = np.array([d['output'] for d in self.data_buffer])
+        torques = np.array([d['input'] for d in self.data_buffer])
+        
+        # Friction model: tau = tau_static * sign(v) + b * v + c * v^2 * sign(v)
+        # Simplified approach for demonstration
+        
+        # Static friction: force needed to start motion
+        static_friction = np.mean(np.abs(torques[np.abs(velocities) < 0.01]))
+        
+        # Viscous friction: from linear relationship at higher velocities
+        high_vel_mask = np.abs(velocities) > 0.1
+        if np.any(high_vel_mask):
+            viscous_friction = np.cov(torques[high_vel_mask], velocities[high_vel_mask])[0,1] / \
+                              (np.var(velocities[high_vel_mask]) + 1e-10)
+        else:
+            viscous_friction = 0.1
+        
+        return {
+            'static': static_friction,
+            'viscous': viscous_friction,
+            'coulomb': 0.02  # Assumed small amount of Coulomb friction
+        }
+    
+    def update_simulation_model(self):
+        """Update simulation model with identified parameters"""
+        mass_matrix = self.identify_mass_and_inertia()
+        friction_params = self.identify_friction_parameters()
+        
+        if mass_matrix is not None:
+            self.model_parameters['mass_matrix'] = mass_matrix
+        self.model_parameters['friction'] = friction_params
+        
+        return self.model_parameters
+```
+
+### Bayesian System Identification
+
+```python
+import numpy as np
+from scipy.stats import multivariate_normal
+from scipy.optimize import minimize
+
+class BayesianSystemIdentifier:
+    def __init__(self, prior_mean=None, prior_cov=None):
+        self.prior_mean = prior_mean or np.array([1.0, 0.5, 0.1])  # [mass, friction, damping]
+        self.prior_cov = prior_cov or np.eye(3) * 0.1
+        
+    def likelihood_function(self, params, inputs, outputs):
+        """Compute likelihood of parameters given data"""
+        # Simulate system with given parameters
+        simulated_outputs = self.simulate_with_params(params, inputs)
+        
+        # Compute likelihood based on prediction error
+        error = outputs - simulated_outputs
+        noise_variance = 0.01  # Assumed sensor noise
+        
+        # Gaussian likelihood
+        log_likelihood = -0.5 * np.sum(error**2) / noise_variance
+        return log_likelihood
+    
+    def simulate_with_params(self, params, inputs):
+        """Simulate system with given parameters"""
+        # Simplified 1-DOF system: m*ẍ + b*ẋ + c*x = u
+        mass, friction, damping = params
+        dt = 0.02  # Time step
+        
+        positions = np.zeros(len(inputs))
+        velocities = np.zeros(len(inputs))
+        
+        for i in range(1, len(inputs)):
+            # Apply control input and friction forces
+            acceleration = (inputs[i] - friction * np.sign(velocities[i-1]) - 
+                          damping * velocities[i-1]) / mass
+            
+            velocities[i] = velocities[i-1] + acceleration * dt
+            positions[i] = positions[i-1] + velocities[i] * dt
+        
+        return positions
+    
+    def bayesian_parameter_estimation(self, inputs, outputs):
+        """Estimate parameters using Bayesian inference"""
+        def negative_posterior(params):
+            # Prior probability
+            log_prior = multivariate_normal.logpdf(params, self.prior_mean, self.prior_cov)
+            
+            # Likelihood
+            log_likelihood = self.likelihood_function(params, inputs, outputs)
+            
+            # Return negative for minimization
+            return -(log_prior + log_likelihood)
+        
+        # Optimize to find MAP estimate
+        result = minimize(negative_posterior, self.prior_mean, method='BFGS')
+        
+        return {
+            'map_estimate': result.x,
+            'optimization_result': result
+        }
+```
+
+## Reality Adjustment Techniques
+
+### Adaptive Control for Reality Gap
+
+```python
+class RealityAdjustmentController:
+    def __init__(self, nominal_controller):
+        self.nominal_controller = nominal_controller
+        self.adaptation_gains = {
+            'proportional': 0.1,
+            'integral': 0.01,
+            'derivative': 0.05
+        }
+        self.error_history = []
+        self.max_history = 100
+        self.adjustment_weights = np.zeros(12)  # For 12 DoF humanoid
+        
+    def adjust_control_with_reality_gap(self, state, desired_state):
+        """Apply reality adjustment to control commands"""
+        # Get nominal control from policy
+        nominal_control = self.nominal_controller.compute_control(state, desired_state)
+        
+        # Compute tracking error
+        tracking_error = desired_state - state
+        
+        # Store error for history-based adaptation
+        self.error_history.append(tracking_error)
+        if len(self.error_history) > self.max_history:
+            self.error_history.pop(0)
+        
+        # Compute adaptive adjustment
+        adaptive_adjustment = self._compute_adaptive_adjustment()
+        
+        # Apply adjustment
+        adjusted_control = nominal_control + adaptive_adjustment
+        
+        return adjusted_control
+    
+    def _compute_adaptive_adjustment(self):
+        """Compute adaptive control adjustment based on error history"""
+        if len(self.error_history) < 10:
+            return np.zeros(12)
+        
+        recent_errors = np.array(self.error_history[-10:])
+        
+        # Proportional term: current error
+        p_adjustment = self.adaptation_gains['proportional'] * recent_errors[-1]
+        
+        # Integral term: accumulated error  
+        i_adjustment = self.adaptation_gains['integral'] * np.sum(recent_errors, axis=0)
+        
+        # Derivative term: error change rate
+        d_adjustment = self.adaptation_gains['derivative'] * (recent_errors[-1] - recent_errors[-2])
+        
+        total_adjustment = p_adjustment + i_adjustment + d_adjustment
+        
+        return total_adjustment
+    
+    def learn_from_real_experience(self, real_state, simulated_state, control_applied):
+        """Update reality adjustment based on real vs simulated comparison"""
+        # Compute reality gap
+        gap = real_state - simulated_state
+        
+        # Update adjustment weights based on gap and control
+        # This is a simplified approach - in practice would use more sophisticated methods
+        for i in range(len(self.adjustment_weights)):
+            self.adjustment_weights[i] += 0.001 * gap[i] * control_applied[i]
+```
+
+### Model Error Correction
+
+```python
+class ModelErrorCorrector:
+    def __init__(self, model_uncertainty_bounds):
+        self.uncertainty_bounds = model_uncertainty_bounds
+        self.error_predictor = self._initialize_error_predictor()
+        self.correction_history = []
+        
+    def _initialize_error_predictor(self):
+        """Initialize error prediction model"""
+        # Could be a neural network, Gaussian process, or simple linear model
+        # For simplicity, using a linear model here
+        return np.zeros(24)  # 12 states + 12 actions = 24 features
+    
+    def predict_and_correct_model_error(self, state, action):
+        """Predict and correct for model error"""
+        # Predict expected model error given current state and action
+        features = np.concatenate([state, action])
+        predicted_error = np.dot(self.error_predictor, features)
+        
+        # Apply correction within uncertainty bounds
+        corrected_error = np.clip(
+            predicted_error, 
+            -self.uncertainty_bounds, 
+            self.uncertainty_bounds
+        )
+        
+        return corrected_error
+    
+    def update_error_model(self, prediction_error, state, action):
+        """Update error prediction model based on observed errors"""
+        features = np.concatenate([state, action])
+        
+        # Simple least mean squares adaptation
+        learning_rate = 0.01
+        current_prediction = np.dot(self.error_predictor, features)
+        
+        prediction_error_signal = prediction_error - current_prediction
+        
+        # Update weights
+        self.error_predictor += learning_rate * prediction_error_signal * features
+        
+        # Store for history
+        self.correction_history.append({
+            'prediction_error': prediction_error,
+            'correction_applied': prediction_error - current_prediction,
+            'timestamp': len(self.correction_history)
+        })
+```
+
+## Sensor and Actuator Calibration
+
+### Sensor Calibration Techniques
+
+```python
+class SensorCalibrator:
+    def __init__(self):
+        self.calibration_params = {}
+        
+    def calibrate_imu(self, static_measurements):
+        """Calibrate IMU sensors using static measurements"""
+        # Static measurements should have known values (e.g., gravity for accelerometer)
+        accelerations = np.array([m['accel'] for m in static_measurements])
+        gyroscopes = np.array([m['gyro'] for m in static_measurements])
+        
+        # Accelerometer calibration: remove bias
+        acc_bias = np.mean(accelerations, axis=0)
+        # Expected gravity: [0, 0, 9.81] in sensor frame
+        expected_gravity = np.array([0, 0, 9.81])
+        actual_mean = np.mean(accelerations, axis=0)
+        acc_scale = expected_gravity / actual_mean  # Element-wise division
+        
+        # Gyroscope calibration: remove bias (should average to 0 when stationary)
+        gyro_bias = np.mean(gyroscopes, axis=0)
+        
+        self.calibration_params['imu'] = {
+            'acc_bias': acc_bias,
+            'acc_scale': acc_scale,
+            'gyro_bias': gyro_bias
+        }
+        
+        return self.calibration_params['imu']
+    
+    def calibrate_camera(self, calibration_chessboard):
+        """Calibrate camera intrinsic and extrinsic parameters"""
+        import cv2
+        
+        # This would use OpenCV's calibration functions
+        # Simplified example
+        criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
+        
+        # Prepare object points
+        objp = np.zeros((9*6,3), np.float32)
+        objp[:,:2] = np.mgrid[0:9,0:6].T.reshape(-1,2)
+        
+        objpoints = []  # 3d points in real world space
+        imgpoints = []  # 2d points in image plane
+        
+        for img in calibration_chessboard:
+            gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+            
+            # Find the chess board corners
+            ret, corners = cv2.findChessboardCorners(gray, (9,6), None)
+            
+            if ret:
+                objpoints.append(objp)
+                corners2 = cv2.cornerSubPix(
+                    gray, corners, (11,11), (-1,-1), criteria
+                )
+                imgpoints.append(corners2)
+        
+        ret, mtx, dist, rvecs, tvecs = cv2.calibrateCamera(
+            objpoints, imgpoints, gray.shape[::-1], None, None
+        )
+        
+        self.calibration_params['camera'] = {
+            'intrinsic_matrix': mtx,
+            'distortion_coefficients': dist,
+            'rotation_vectors': rvecs,
+            'translation_vectors': tvecs
+        }
+        
+        return self.calibration_params['camera']
+    
+    def calibrate_force_torque_sensors(self, known_weights):
+        """Calibrate force/torque sensors with known loads"""
+        # Apply known forces and record sensor readings
+        applied_forces = []
+        sensor_readings = []
+        
+        for weight, position in known_weights:
+            # Apply force and record
+            force_applied = weight * 9.81  # Convert mass to force
+            sensor_reading = self._measure_sensor_output(force_applied, position)
+            
+            applied_forces.append(force_applied)
+            sensor_readings.append(sensor_reading)
+        
+        # Linear regression to find calibration parameters
+        applied_forces = np.array(applied_forces)
+        sensor_readings = np.array(sensor_readings)
+        
+        # Solve: sensor_reading = gain * applied_force + bias
+        gain = np.polyfit(sensor_readings, applied_forces, 1)
+        
+        self.calibration_params['force_torque'] = {
+            'gain': gain[0],
+            'bias': gain[1]
+        }
+        
+        return self.calibration_params['force_torque']
+    
+    def _measure_sensor_output(self, force, position):
+        """Simulated sensor measurement function"""
+        # In real implementation, this would interface with hardware
+        # Adding some noise to simulate real sensors
+        ideal_reading = force + np.random.normal(0, 0.1)
+        return ideal_reading
+```
+
+### Actuator Calibration
+
+```python
+class ActuatorCalibrator:
+    def __init__(self):
+        self.joint_calibrations = {}
+        
+    def calibrate_joint_range(self, joint_name):
+        """Calibrate joint position range and zero position"""
+        # Move joint to joint limits and record encoder positions
+        min_pos = self._move_to_limit(joint_name, direction='negative')
+        max_pos = self._move_to_limit(joint_name, direction='positive')
+        
+        # Calculate zero position (middle of range, or as defined by mechanical zero)
+        zero_pos = self._find_mechanical_zero(joint_name)
+        
+        self.joint_calibrations[joint_name] = {
+            'min_encoder': min_pos,
+            'max_encoder': max_pos,
+            'zero_encoder': zero_pos,
+            'range_radians': max_pos - min_pos
+        }
+        
+        # Convert encoder range to angle range (depends on joint gear ratio)
+        gear_ratio = self._get_gear_ratio(joint_name)
+        angle_range = (max_pos - min_pos) / gear_ratio
+        
+        self.joint_calibrations[joint_name]['angle_range'] = angle_range
+        
+        return self.joint_calibrations[joint_name]
+    
+    def calibrate_joint_torque(self, joint_name):
+        """Calibrate joint torque characteristics"""
+        # Measure torque vs. command response
+        commands = np.linspace(-1.0, 1.0, 21)  # -100% to 100% of max torque
+        measured_torques = []
+        
+        for cmd in commands:
+            applied_torque = self._apply_joint_command(joint_name, cmd)
+            measured = self._measure_actual_torque(joint_name)
+            measured_torques.append(measured)
+        
+        measured_torques = np.array(measured_torques)
+        
+        # Determine linearity, deadband, and saturation
+        linear_region = self._find_linear_region(commands, measured_torques)
+        
+        # Polynomial fit for torque curve
+        coeffs = np.polyfit(commands, measured_torques, 3)
+        
+        self.joint_calibrations[joint_name].update({
+            'torque_curve_coeffs': coeffs,
+            'linear_region': linear_region,
+            'max_achievable_torque': np.max(np.abs(measured_torques))
+        })
+        
+        return self.joint_calibrations[joint_name]
+    
+    def _move_to_limit(self, joint_name, direction):
+        """Move joint to hard limit and record position"""
+        # Implementation would move joint until force limit exceeded
+        # This is a placeholder
+        if direction == 'negative':
+            return -1000  # Placeholder encoder value
+        else:
+            return 1000   # Placeholder encoder value
+    
+    def _find_mechanical_zero(self, joint_name):
+        """Find the mechanical zero position for joint"""
+        # This could use absolute encoders, homing procedures, or visual alignment
+        # Placeholder implementation
+        return 0  # Encoder value corresponding to mechanical zero
+    
+    def _get_gear_ratio(self, joint_name):
+        """Get gear ratio for joint"""
+        # This would come from robot specifications
+        # Placeholder values
+        gear_ratios = {
+            'hip_yaw': 100,
+            'hip_pitch': 100,
+            'knee': 100,
+            'ankle_pitch': 50,
+            'ankle_roll': 50
+        }
+        return gear_ratios.get(joint_name, 100)
+    
+    def _apply_joint_command(self, joint_name, command):
+        """Apply joint command and measure response"""
+        # In real implementation, send command to motor controller
+        # and measure actual torque through current sensing or F/T sensors
+        pass
+    
+    def _measure_actual_torque(self, joint_name):
+        """Measure actual joint torque"""
+        # This would read from F/T sensor or estimate from motor current
+        pass
+```
+
+## Transfer Learning Approaches
+
+### Fine-Tuning for Reality Gap
+
+```python
+import torch
+import torch.nn as nn
+import numpy as np
+
+class RealityTransferLearner:
+    def __init__(self, pretrained_policy, learning_rate=1e-4):
+        self.pretrained_policy = pretrained_policy
+        self.learning_rate = learning_rate
+        self.reality_buffer = []
+        self.buffer_size = 10000
+        
+        # Create fine-tuning model (same architecture but separate instance)
+        self.fine_tune_policy = self._initialize_fine_tune_policy()
+        
+    def _initialize_fine_tune_policy(self):
+        """Initialize policy for fine-tuning"""
+        # Copy the pretrained policy but with slightly different architecture
+        # to adapt to reality differences
+        fine_tune_policy = type(self.pretrained_policy)()
+        
+        # Copy weights from pretrained policy
+        fine_tune_policy.load_state_dict(self.pretrained_policy.state_dict())
+        
+        # Add additional layers for domain adaptation
+        self.domain_adaptation_layer = nn.Sequential(
+            nn.Linear(36, 64),  # Input: 36-dim observation
+            nn.ReLU(),
+            nn.Linear(64, 32),
+            nn.ReLU(),
+            nn.Linear(32, 12)   # Output: 12-dim action
+        )
+        
+        return fine_tune_policy
+    
+    def collect_real_experience(self, state, action, reward, next_state, done):
+        """Collect real-world experience for fine-tuning"""
+        experience = {
+            'state': state,
+            'action': action, 
+            'reward': reward,
+            'next_state': next_state,
+            'done': done
+        }
+        
+        self.reality_buffer.append(experience)
+        
+        if len(self.reality_buffer) > self.buffer_size:
+            self.reality_buffer.pop(0)
+    
+    def fine_tune_on_real_data(self, num_updates=1000):
+        """Fine-tune policy on real-world data"""
+        if len(self.reality_buffer) < 32:
+            return  # Not enough data to fine-tune
+        
+        optimizer = torch.optim.Adam(
+            list(self.fine_tune_policy.parameters()) + 
+            list(self.domain_adaptation_layer.parameters()),
+            lr=self.learning_rate
+        )
+        
+        for update in range(num_updates):
+            # Sample batch from reality buffer
+            batch_indices = np.random.choice(len(self.reality_buffer), 32)
+            batch = [self.reality_buffer[i] for i in batch_indices]
+            
+            # Extract batch data
+            states = torch.FloatTensor([exp['state'] for exp in batch])
+            actions = torch.FloatTensor([exp['action'] for exp in batch])
+            
+            # Compute fine-tuning loss (e.g., behavioral cloning loss)
+            predicted_actions = self.fine_tune_policy(states)
+            adaptation_output = self.domain_adaptation_layer(states)
+            
+            # Combine policy output with adaptation
+            final_actions = predicted_actions + adaptation_output
+            
+            # Behavioral cloning loss
+            loss = nn.MSELoss()(final_actions, actions)
+            
+            # Update parameters
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+        
+        return loss.item()
+    
+    def get_adapted_policy(self):
+        """Return the fine-tuned policy"""
+        return self.fine_tune_policy
+```
+
+### Domain Adaptation Networks
+
+```python
+class DomainAdaptationNetwork(nn.Module):
+    def __init__(self, input_dim=36, hidden_dim=256, output_dim=12):
+        super(DomainAdaptationNetwork, self).__init__()
+        
+        self.feature_extractor = nn.Sequential(
+            nn.Linear(input_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, hidden_dim // 2),
+            nn.ReLU()
+        )
+        
+        # Domain classifier (classifies sim vs real)
+        self.domain_classifier = nn.Sequential(
+            nn.Linear(hidden_dim // 2, 64),
+            nn.ReLU(),
+            nn.Linear(64, 32),
+            nn.ReLU(),
+            nn.Linear(32, 2),  # sim or real
+            nn.Softmax(dim=1)
+        )
+        
+        # Task-specific network (the actual policy)
+        self.task_network = nn.Sequential(
+            nn.Linear(hidden_dim // 2, 64),
+            nn.ReLU(),
+            nn.Linear(64, 64),
+            nn.ReLU(),
+            nn.Linear(64, output_dim),
+            nn.Tanh()
+        )
+        
+        # Domain adaptation loss coefficient
+        self.domain_loss_weight = 0.1
+    
+    def forward(self, x, domain_label=None):
+        features = self.feature_extractor(x)
+        
+        task_output = self.task_network(features)
+        
+        if domain_label is not None:
+            domain_pred = self.domain_classifier(features)
+            return task_output, domain_pred
+        else:
+            return task_output
+    
+    def domain_adaptation_loss(self, sim_features, real_features):
+        """Compute domain adaptation loss to make feature distributions similar"""
+        # Use Maximum Mean Discrepancy (MMD) or other distribution distance
+        # Simplified as mean difference
+        sim_mean = torch.mean(sim_features, dim=0)
+        real_mean = torch.mean(real_features, dim=0)
+        
+        mmd_loss = torch.mean((sim_mean - real_mean) ** 2)
+        return mmd_loss
+
+def train_domain_adaptation_model(sim_data, real_data):
+    """Train domain adaptation model"""
+    model = DomainAdaptationNetwork()
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    
+    for epoch in range(100):
+        # Get features from both domains
+        sim_features = model.feature_extractor(torch.FloatTensor(sim_data))
+        real_features = model.feature_extractor(torch.FloatTensor(real_data))
+        
+        # Domain adaptation loss
+        domain_loss = model.domain_adaptation_loss(sim_features, real_features)
+        
+        # Optimize to minimize domain discrepancy
+        optimizer.zero_grad()
+        domain_loss.backward()
+        optimizer.step()
+    
+    return model
+```
+
+## Validation and Testing
+
+### Reality Gap Validation
+
+```python
+class RealityGapValidator:
+    def __init__(self, sim_policy, real_robot):
+        self.sim_policy = sim_policy
+        self.real_robot = real_robot
+        self.metrics = {}
+        
+    def validate_transfer_performance(self, num_trials=50):
+        """Validate policy performance on real robot"""
+        sim_scores = []
+        real_scores = []
+        reality_gaps = []
+        
+        for trial in range(num_trials):
+            # Test on simulation
+            sim_env = self._get_simulated_env()
+            sim_score = self._evaluate_policy(self.sim_policy, sim_env)
+            sim_scores.append(sim_score)
+            
+            # Test on real robot
+            real_score = self._evaluate_real_policy(self.sim_policy, self.real_robot)
+            real_scores.append(real_score)
+            
+            # Calculate reality gap
+            gap = sim_score - real_score
+            reality_gaps.append(gap)
+        
+        self.metrics = {
+            'sim_performance': {
+                'mean': np.mean(sim_scores),
+                'std': np.std(sim_scores)
+            },
+            'real_performance': {
+                'mean': np.mean(real_scores), 
+                'std': np.std(real_scores)
+            },
+            'reality_gap': {
+                'mean': np.mean(reality_gaps),
+                'std': np.std(reality_gaps),
+                'max': np.max(reality_gaps),
+                'min': np.min(reality_gaps)
+            },
+            'transfer_efficiency': np.mean(real_scores) / np.mean(sim_scores)
+        }
+        
+        return self.metrics
+    
+    def _evaluate_policy(self, policy, env):
+        """Evaluate policy in environment"""
+        # Implementation would run policy in environment
+        # and return performance score
+        pass
+    
+    def _evaluate_real_policy(self, policy, robot):
+        """Evaluate policy on real robot"""
+        # Connect to real robot, run policy, collect performance metrics
+        pass
+    
+    def adaptive_validation(self, acceptable_gap_threshold=0.1):
+        """Perform adaptive validation based on gap threshold"""
+        current_metrics = self.validate_transfer_performance()
+        
+        gap_ratio = current_metrics['reality_gap']['mean'] / current_metrics['sim_performance']['mean']
+        
+        if gap_ratio > acceptable_gap_threshold:
+            return {
+                'status': 'TRANSFER_FAILED',
+                'gap_ratio': gap_ratio,
+                'recommendation': 'Apply additional domain randomization or system identification'
+            }
+        else:
+            return {
+                'status': 'TRANSFER_ACCEPTABLE',
+                'gap_ratio': gap_ratio,
+                'confidence': 1 - gap_ratio
+            }
+```
+
+### Robustness Testing
+
+```python
+class RobustnessTester:
+    def __init__(self, trained_policy):
+        self.policy = trained_policy
+        self.test_conditions = []
+        
+    def add_disturbance_test(self, disturbance_type, magnitude_range):
+        """Add disturbance to test conditions"""
+        self.test_conditions.append({
+            'type': disturbance_type,
+            'magnitude_range': magnitude_range,
+            'description': f'{disturbance_type} disturbance testing'
+        })
+    
+    def test_disturbance_robustness(self, disturb_types=['force', 'position', 'velocity']):
+        """Test policy robustness to various disturbances"""
+        results = {}
+        
+        for dist_type in disturb_types:
+            disturb_magnitudes = np.linspace(0.1, 2.0, 10)  # Different disturbance levels
+            performance_at_levels = []
+            
+            for mag in disturb_magnitudes:
+                # Apply disturbance and test performance
+                avg_performance = self._test_with_disturbance(dist_type, mag)
+                performance_at_levels.append(avg_performance)
+            
+            results[dist_type] = {
+                'magnitudes': disturb_magnitudes,
+                'performance': performance_at_levels,
+                'robustness_margin': self._calculate_robustness_margin(
+                    disturb_magnitudes, performance_at_levels
+                )
+            }
+        
+        return results
+    
+    def _test_with_disturbance(self, dist_type, magnitude):
+        """Test policy with specific disturbance"""
+        # Implementation would apply disturbance in simulation
+        # and measure impact on performance
+        # This is a simplified placeholder
+        baseline_performance = 1.0  # Assume perfect performance without disturbance
+        performance_drop = magnitude * 0.1  # Simplified model
+        return max(0, baseline_performance - performance_drop)
+    
+    def _calculate_robustness_margin(self, magnitudes, performances):
+        """Calculate robustness margin based on performance degradation"""
+        # Define acceptable performance level (e.g., 80% of baseline)
+        acceptable_performance = 0.8
+        
+        # Find the disturbance magnitude at which performance drops below acceptable
+        for mag, perf in zip(magnitudes, performances):
+            if perf < acceptable_performance:
+                return float(mag)  # Robustness margin is the last acceptable magnitude
+        
+        # If all tested magnitudes were acceptable
+        return float(magnitudes[-1])
+```
+
+## Hands-On Exercise
+
+Implement a complete sim-to-real transfer pipeline for a humanoid balance task:
+
+1. Create a simulation environment with realistic physics and sensor models
+2. Implement domain randomization to train a policy in simulation that can tolerate parameter variations
+3. Design and implement a system identification procedure to determine actual robot parameters
+4. Create a reality adjustment controller that can adapt the simulation-trained policy for real-world execution
+5. Develop calibration procedures for all relevant sensors and actuators
+6. Test and validate the transfer performance by comparing simulation vs. real robot performance
+
+Focus on a specific task such as bipedal balance control, and quantify the reality gap using appropriate metrics. Implement an adaptive strategy that allows the controller to improve its performance on the real robot over time through interaction.

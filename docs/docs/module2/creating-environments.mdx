@@ -1,0 +1,707 @@
+---
+sidebar_position: 3
+---
+
+# Creating Environments & Obstacles
+
+## The Importance of Diverse Environments
+
+Humanoid robots must operate in varied and complex environments, from indoor spaces like homes and offices to outdoor terrains including sidewalks, stairs, and natural landscapes. Creating realistic and challenging simulation environments is critical for developing robust humanoid capabilities. These environments serve multiple purposes:
+
+- **Training Grounds**: Safe spaces to test locomotion, navigation, and manipulation
+- **Performance Validation**: Controlled scenarios to measure robot capabilities
+- **Edge Case Testing**: Rare but critical situations that require special handling
+- **Algorithm Development**: Complex scenarios for developing advanced behaviors
+
+## Types of Environments for Humanoid Robots
+
+### Indoor Environments
+Common indoor scenarios for humanoid testing include:
+
+1. **Household Environments**
+   - Living rooms with furniture
+   - Kitchens with appliances and counters
+   - Bedrooms with beds and dressers
+   - Bathrooms with obstacles and confined spaces
+
+2. **Commercial Spaces**
+   - Offices with desks, chairs, and doorways
+   - Retail spaces with shelves and merchandise
+   - Hospitals with medical equipment
+   - Hotels with lobbies and hallways
+
+3. **Industrial Settings**
+   - Warehouses with pallets and equipment
+   - Manufacturing floors with machinery
+   - Laboratories with sensitive equipment
+   - Data centers with server racks
+
+### Outdoor Environments
+Outdoor scenarios present different challenges:
+
+1. **Urban Environments**
+   - Sidewalks with varying surfaces
+   - Road crossings and traffic scenarios
+   - Stairs and ramps
+   - Pedestrian areas
+
+2. **Natural Environments**
+   - Parks with grass and trees
+   - Trails with uneven terrain
+   - Beaches with sand
+   - Forests with obstacles
+
+## Building Complex Environments in Gazebo
+
+### Creating World Files
+
+Let's create a complex indoor environment for humanoid testing:
+
+```xml
+<?xml version="1.0" ?>
+<sdf version="1.7">
+  <world name="complex_indoor_world">
+    <!-- Include standard models -->
+    <include>
+      <uri>model://ground_plane</uri>
+    </include>
+    <include>
+      <uri>model://sun</uri>
+    </include>
+
+    <!-- Physics configuration -->
+    <physics name="default" type="ode">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+      <real_time_update_rate>1000</real_time_update_rate>
+      <gravity>0 0 -9.8</gravity>
+    </physics>
+
+    <!-- Indoor room structure -->
+    <model name="main_room_structure">
+      <pose>0 0 2 0 0 0</pose>
+      <static>true</static>
+      
+      <!-- Walls -->
+      <link name="north_wall">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>20 1 4</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>20 1 4</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.8 0.8 0.8 1</ambient>
+            <diffuse>0.8 0.8 0.8 1</diffuse>
+            <specular>0.1 0.1 0.1 1</specular>
+          </material>
+        </visual>
+      </link>
+      
+      <link name="south_wall">
+        <pose>0 -5 2 0 0 0</pose>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>20 1 4</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>20 1 4</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.8 0.8 0.8 1</ambient>
+            <diffuse>0.8 0.8 0.8 1</diffuse>
+            <specular>0.1 0.1 0.1 1</specular>
+          </material>
+        </visual>
+      </link>
+      
+      <!-- Continue with east, west walls, etc. -->
+    </model>
+
+    <!-- Furniture and obstacles -->
+    <model name="table">
+      <pose>-3 0 0.4 0 0 0</pose>
+      <link name="table_top">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>1.5 0.8 0.05</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>1.5 0.8 0.05</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.6 0.4 0.2 1</ambient>
+            <diffuse>0.6 0.4 0.2 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <link name="leg_1">
+        <pose>0.7 0.35 0 0 0 0</pose>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>0.05 0.05 0.75</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>0.05 0.05 0.75</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.6 0.4 0.2 1</ambient>
+            <diffuse>0.6 0.4 0.2 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <!-- Add more legs and other furniture -->
+    </model>
+
+    <!-- Stairs for testing locomotion -->
+    <model name="stairs">
+      <static>true</static>
+      <link name="step_1">
+        <pose>-5 3 0.15 0 0 0</pose>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>2 1 0.3</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>2 1 0.3</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.5 0.5 0.5 1</ambient>
+            <diffuse>0.5 0.5 0.5 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <link name="step_2">
+        <pose>-5 3 0.45 0 0 0</pose>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>2 1 0.3</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>2 1 0.3</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.5 0.5 0.5 1</ambient>
+            <diffuse>0.5 0.5 0.5 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <!-- Continue with more steps -->
+    </model>
+
+    <!-- Doorway for navigation testing -->
+    <model name="doorway">
+      <static>true</static>
+      <link name="left_door_jamb">
+        <pose>-1 2 1 0 0 0</pose>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>0.1 0.1 2</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>0.1 0.1 2</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.3 0.2 0.1 1</ambient>
+            <diffuse>0.3 0.2 0.1 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <link name="right_door_jamb">
+        <pose>1 2 1 0 0 0</pose>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>0.1 0.1 2</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>0.1 0.1 2</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.3 0.2 0.1 1</ambient>
+            <diffuse>0.3 0.2 0.1 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+  </world>
+</sdf>
+```
+
+## Procedural Environment Generation
+
+For more complex and varied environments, you can use procedural generation techniques:
+
+### Python-based Environment Generation
+
+```python
+#!/usr/bin/env python3
+"""
+Script to generate complex indoor environments for humanoid testing
+"""
+
+import xml.etree.ElementTree as ET
+import math
+import random
+
+class EnvironmentGenerator:
+    def __init__(self, world_name):
+        self.world_name = world_name
+        self.sdf_root = ET.Element('sdf', version='1.7')
+        self.world = ET.SubElement(self.sdf_root, 'world', name=world_name)
+        
+        # Add basic elements
+        self.add_ground_plane()
+        self.add_sun()
+        self.add_physics_config()
+    
+    def add_ground_plane(self):
+        include_elem = ET.SubElement(self.world, 'include')
+        uri_elem = ET.SubElement(include_elem, 'uri')
+        uri_elem.text = 'model://ground_plane'
+    
+    def add_sun(self):
+        include_elem = ET.SubElement(self.world, 'include')
+        uri_elem = ET.SubElement(include_elem, 'uri')
+        uri_elem.text = 'model://sun'
+    
+    def add_physics_config(self):
+        physics = ET.SubElement(self.world, 'physics', name='default', type='ode')
+        max_step = ET.SubElement(physics, 'max_step_size')
+        max_step.text = '0.001'
+        rt_factor = ET.SubElement(physics, 'real_time_factor')
+        rt_factor.text = '1.0'
+        rt_rate = ET.SubElement(physics, 'real_time_update_rate')
+        rt_rate.text = '1000'
+        gravity = ET.SubElement(physics, 'gravity')
+        gravity.text = '0 0 -9.8'
+    
+    def add_room(self, x, y, width, depth, height=3.0):
+        """Add a room structure with walls"""
+        room_model = ET.SubElement(self.world, 'model', name=f'room_{x}_{y}')
+        room_model.set('static', 'true')
+        
+        # Create walls
+        wall_thickness = 0.2
+        wall_height = height
+        
+        # North wall
+        self.add_wall(room_model, 'north', 
+                     x - width/2, y + depth/2, 0,
+                     width, wall_thickness, wall_height)
+        
+        # South wall
+        self.add_wall(room_model, 'south',
+                     x - width/2, y - depth/2, 0,
+                     width, wall_thickness, wall_height)
+        
+        # West wall
+        self.add_wall(room_model, 'west',
+                     x - width/2, y, 0,
+                     wall_thickness, depth, wall_height)
+        
+        # East wall
+        self.add_wall(room_model, 'east',
+                     x + width/2, y, 0,
+                     wall_thickness, depth, wall_height)
+    
+    def add_wall(self, parent, name, x, y, z, width, depth, height):
+        """Add a wall to the parent model"""
+        link = ET.SubElement(parent, 'link', name=f'{name}_wall')
+        link.set('relative_to', 'world')
+        
+        # Position
+        pose = ET.SubElement(link, 'pose')
+        pose.text = f'{x} {y} {z+height/2} 0 0 0'
+        
+        # Collision
+        collision = ET.SubElement(link, 'collision', name='collision')
+        geom = ET.SubElement(collision, 'geometry')
+        box = ET.SubElement(geom, 'box')
+        size = ET.SubElement(box, 'size')
+        size.text = f'{width} {depth} {height}'
+        
+        # Visual
+        visual = ET.SubElement(link, 'visual', name='visual')
+        geom = ET.SubElement(visual, 'geometry')
+        box = ET.SubElement(geom, 'box')
+        size = ET.SubElement(box, 'size')
+        size.text = f'{width} {depth} {height}'
+        
+        material = ET.SubElement(visual, 'material')
+        ambient = ET.SubElement(material, 'ambient')
+        ambient.text = '0.8 0.8 0.8 1'
+        diffuse = ET.SubElement(material, 'diffuse')
+        diffuse.text = '0.8 0.8 0.8 1'
+        specular = ET.SubElement(material, 'specular')
+        specular.text = '0.1 0.1 0.1 1'
+    
+    def add_furniture(self, room_x, room_y, room_width, room_depth):
+        """Add randomized furniture to the room"""
+        # Add various furniture pieces
+        furniture_types = ['table', 'chair', 'shelf', 'cabinet']
+        
+        for _ in range(random.randint(2, 5)):
+            f_type = random.choice(furniture_types)
+            x = random.uniform(room_x - room_width/3, room_x + room_width/3)
+            y = random.uniform(room_y - room_depth/3, room_y + room_depth/3)
+            
+            if f_type == 'table':
+                self.add_table(x, y)
+            elif f_type == 'chair':
+                self.add_chair(x, y, random.uniform(0, 2*math.pi))
+            elif f_type == 'shelf':
+                self.add_shelf(x, y)
+            elif f_type == 'cabinet':
+                self.add_cabinet(x, y)
+    
+    def add_table(self, x, y):
+        """Add a simple table"""
+        model = ET.SubElement(self.world, 'model', name=f'table_{x}_{y}')
+        pose = ET.SubElement(model, 'pose')
+        pose.text = f'{x} {y} 0.4 0 0 0'
+        
+        # Table top
+        top = ET.SubElement(model, 'link', name='top')
+        top_pose = ET.SubElement(top, 'pose')
+        top_pose.text = '0 0 0.4 0 0 0'
+        
+        # Collision
+        top_collision = ET.SubElement(top, 'collision', name='collision')
+        geom = ET.SubElement(top_collision, 'geometry')
+        box = ET.SubElement(geom, 'box')
+        size = ET.SubElement(box, 'size')
+        size.text = '1.0 0.6 0.02'
+        
+        # Visual
+        top_visual = ET.SubElement(top, 'visual', name='visual')
+        geom = ET.SubElement(top_visual, 'geometry')
+        box = ET.SubElement(geom, 'box')
+        size = ET.SubElement(box, 'size')
+        size.text = '1.0 0.6 0.02'
+        
+        # Legs
+        leg_height = 0.78
+        for i, (lx, ly) in enumerate([(-0.4, -0.2), (-0.4, 0.2), (0.4, -0.2), (0.4, 0.2)]):
+            leg = ET.SubElement(model, 'link', name=f'leg_{i}')
+            leg_pose = ET.SubElement(leg, 'pose')
+            leg_pose.text = f'{lx} {ly} {leg_height/2} 0 0 0'
+            
+            leg_col = ET.SubElement(leg, 'collision', name='collision')
+            geom = ET.SubElement(leg_col, 'geometry')
+            box = ET.SubElement(geom, 'box')
+            size = ET.SubElement(box, 'size')
+            size.text = '0.05 0.05 0.78'
+        
+    def save_world(self, filename):
+        """Save the generated world to an SDF file"""
+        ET.indent(self.sdf_root, space="  ", level=0)  # For pretty printing
+        tree = ET.ElementTree(self.sdf_root)
+        tree.write(filename, encoding='unicode', xml_declaration=True)
+
+
+def main():
+    # Create a generator for a complex environment
+    gen = EnvironmentGenerator('complex_humanoid_test_world')
+    
+    # Add multiple rooms
+    gen.add_room(0, 0, 8, 6)  # Main room
+    gen.add_room(5, 0, 6, 4)  # Side room
+    gen.add_room(-5, 0, 4, 8)  # Back room
+    
+    # Add furniture to rooms
+    gen.add_furniture(0, 0, 8, 6)  # Main room furniture
+    gen.add_furniture(5, 0, 6, 4)  # Side room furniture
+    gen.add_furniture(-5, 0, 4, 8)  # Back room furniture
+    
+    # Save to file
+    gen.save_world('complex_humanoid_test_world.sdf')
+    
+    print("Generated complex indoor environment: complex_humanoid_test_world.sdf")
+
+
+if __name__ == '__main__':
+    main()
+```
+
+## Creating Obstacle Courses
+
+For testing humanoid navigation and locomotion abilities, you need specialized obstacle courses:
+
+### Balance Beam Challenge
+
+```xml
+<model name="balance_beam">
+  <static>true</static>
+  <link name="beam">
+    <pose>-2 0 0.1 0 0 0</pose>
+    <collision name="collision">
+      <geometry>
+        <box>
+          <size>4.0 0.1 0.05</size>
+        </box>
+      </geometry>
+    </collision>
+    <visual name="visual">
+      <geometry>
+        <box>
+          <size>4.0 0.1 0.05</size>
+        </box>
+      </geometry>
+      <material>
+        <ambient>0.8 0.6 0 1</ambient>
+        <diffuse>0.8 0.6 0 1</diffuse>
+      </material>
+    </visual>
+  </link>
+</model>
+```
+
+### Staircase Challenge
+
+```xml
+<model name="staircase">
+  <static>true</static>
+  <!-- Each step as a separate link -->
+  <link name="step_1">
+    <pose>-3 1 0.15 0 0 0</pose>
+    <collision>
+      <geometry>
+        <box>
+          <size>0.6 1.0 0.15</size>
+        </box>
+      </geometry>
+    </collision>
+    <visual>
+      <geometry>
+        <box>
+          <size>0.6 1.0 0.15</size>
+        </box>
+      </geometry>
+    </visual>
+  </link>
+  <link name="step_2">
+    <pose>-2.4 1 0.30 0 0 0</pose>
+    <collision>
+      <geometry>
+        <box>
+          <size>0.6 1.0 0.15</size>
+        </box>
+      </geometry>
+    </collision>
+    <visual>
+      <geometry>
+        <box>
+          <size>0.6 1.0 0.15</size>
+        </box>
+      </geometry>
+    </visual>
+  </link>
+  <!-- Continue with more steps -->
+</model>
+```
+
+## Dynamic Obstacles
+
+For advanced testing, include moving obstacles that challenge the robot's perception and navigation:
+
+### Moving Obstacle Example
+
+```xml
+<model name="moving_obstacle">
+  <link name="body">
+    <pose>2 2 0.2 0 0 0</pose>
+    <inertial>
+      <mass>1.0</mass>
+      <inertia>
+        <ixx>0.1</ixx>
+        <ixy>0</ixy>
+        <ixz>0</ixz>
+        <iyy>0.1</iyy>
+        <iyz>0</iyz>
+        <izz>0.1</izz>
+      </inertia>
+    </inertial>
+    <collision name="collision">
+      <geometry>
+        <cylinder>
+          <radius>0.2</radius>
+          <length>0.4</length>
+        </cylinder>
+      </geometry>
+    </collision>
+    <visual name="visual">
+      <geometry>
+        <cylinder>
+          <radius>0.2</radius>
+          <length>0.4</length>
+        </cylinder>
+      </geometry>
+      <material>
+        <ambient>1 0 0 1</ambient>
+        <diffuse>1 0 0 1</diffuse>
+      </material>
+    </visual>
+  </link>
+  
+  <!-- Plugin to move the obstacle in a pattern -->
+  <plugin name="moving_object" filename="libgazebo_ros_p3d.so">
+    <ros>
+      <namespace>/moving_obstacle</namespace>
+    </ros>
+    <update_rate>50</update_rate>
+    <body_name>body</body_name>
+    <topic_name>pose</topic_name>
+    <gaussian_noise>0.0</gaussian_noise>
+    <frame_name>world</frame_name>
+  </plugin>
+</model>
+```
+
+## Environmental Complexity Gradients
+
+Create environments with increasing levels of complexity:
+
+### Level 1: Simple Environment
+- Flat ground
+- Minimal obstacles
+- Good lighting
+- Simple navigation
+
+### Level 2: Intermediate Environment  
+- Some furniture
+- Small obstacles
+- One level change
+- Moderate navigation challenges
+
+### Level 3: Complex Environment
+- Multiple rooms
+- Dense obstacles
+- Multiple level changes
+- Complex navigation paths
+
+### Level 4: Advanced Environment
+- Dynamic obstacles
+- Varying terrain
+- Poor lighting conditions
+- Multiple simultaneous challenges
+
+## Performance Optimization for Complex Environments
+
+When creating complex environments, consider performance:
+
+1. **Use Static Models**: Mark immovable objects as static
+2. **Optimize Mesh Complexity**: Use simplified collision geometries
+3. **Limit SDF File Size**: Break large environments into multiple files
+4. **Batch Loading**: Group related objects in single models
+5. **Use Model Libraries**: Leverage existing model libraries when possible
+
+## Integration with ROS
+
+For full integration with your ROS-based humanoid controller:
+
+```python
+from launch import LaunchDescription
+from launch.actions import IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch_ros.actions import Node
+from ament_index_python.packages import get_package_share_directory
+import os
+
+def generate_launch_description():
+    pkg_gazebo_ros = get_package_share_directory('gazebo_ros')
+    pkg_humanoid_gazebo = get_package_share_directory('humanoid_gazebo')
+    
+    return LaunchDescription([
+        # Launch Gazebo with complex environment
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(pkg_gazebo_ros, 'launch', 'gazebo.launch.py')
+            ),
+            launch_arguments={
+                'world': os.path.join(pkg_humanoid_gazebo, 'worlds', 'complex_humanoid_test_world.sdf')
+            }.items()
+        ),
+        
+        # Robot State Publisher
+        Node(
+            package='robot_state_publisher',
+            executable='robot_state_publisher',
+            name='robot_state_publisher',
+            parameters=[{'use_sim_time': True}]
+        ),
+        
+        # Spawn the robot in the complex environment
+        Node(
+            package='gazebo_ros',
+            executable='spawn_entity.py',
+            arguments=[
+                '-topic', 'robot_description',
+                '-entity', 'humanoid_robot',
+                '-x', '0.0',
+                '-y', '0.0', 
+                '-z', '1.0'  # Start slightly above ground
+            ],
+            output='screen'
+        )
+    ])
+```
+
+## Hands-On Exercise
+
+Create a complex indoor environment for your humanoid robot that includes:
+1. A multi-room structure with doorways
+2. Various furniture pieces (tables, chairs, obstacles)
+3. A staircase element for locomotion testing
+4. At least one dynamic obstacle
+5. A launch file to spawn your robot in this environment
+
+Test your humanoid's ability to navigate through this environment using the controllers you developed in Module 1. Monitor the robot's performance and identify areas where the control system might need improvement for complex environments.

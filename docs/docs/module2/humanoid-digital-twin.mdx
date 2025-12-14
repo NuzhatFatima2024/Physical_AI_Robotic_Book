@@ -1,0 +1,1442 @@
+---
+sidebar_position: 6
+---
+
+# Hands-on: Humanoid Digital Twin
+
+## Overview
+
+In this comprehensive hands-on exercise, you'll integrate all concepts from Module 2 to create a complete humanoid digital twin system. This will include spawning your humanoid robot in a custom environment, configuring all sensors, implementing simulation environments, and connecting to Unity for enhanced visualization and human-robot interaction.
+
+## Prerequisites
+
+Before starting this exercise, ensure you have:
+- Completed Module 1 (ROS 2 fundamentals)
+- Install Gazebo (Garden or newer)
+- Install ROS 2 Humble Hawksbill
+- Basic understanding of URDF/Xacro (Module 1)
+- A humanoid robot model (from Module 1 or provided sample)
+
+## Step 1: Create the Digital Twin Package Structure
+
+First, let's create a comprehensive package for our digital twin system:
+
+```bash
+mkdir -p ~/ros2_ws/src/humanoid_digital_twin
+cd ~/ros2_ws/src/humanoid_digital_twin
+```
+
+Create the package structure:
+
+```
+humanoid_digital_twin/
+├── config/
+│   ├── robot_params.yaml
+│   └── sensors.yaml
+├── launch/
+│   ├── digital_twin.launch.py
+│   └── unity_integration.launch.py
+├── models/
+│   ├── humanoid_robot/
+│   └── environments/
+├── worlds/
+│   ├── basic_world.sdf
+│   ├── complex_indoor.sdf
+│   └── outdoor.sdf
+├── scripts/
+│   ├── sensor_validator.py
+│   └── hri_demo.py
+├── rviz/
+│   └── digital_twin.rviz
+├── humanoid_digital_twin/
+│   ├── __init__.py
+│   ├── digital_twin_manager.py
+│   └── unity_bridge.py
+├── CMakeLists.txt
+├── package.xml
+└── README.md
+```
+
+## Step 2: Create the Robot Model with Sensors
+
+Create a comprehensive URDF with integrated sensors. First, create the directory structure:
+
+```bash
+mkdir -p models/humanoid_robot/urdf
+mkdir -p models/humanoid_robot/meshes
+```
+
+Create the main robot URDF file `models/humanoid_robot/urdf/humanoid_with_sensors.urdf.xacro`:
+
+```xml
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="humanoid_with_sensors">
+  
+  <!-- Constants -->
+  <xacro:property name="M_PI" value="3.1415926535897931" />
+  <xacro:property name="base_width" value="0.3" />
+  <xacro:property name="base_depth" value="0.2" />
+  <xacro:property name="base_height" value="0.4" />
+  <xacro:property name="camera_range" value="10.0" />
+  
+  <!-- Materials -->
+  <material name="blue">
+    <color rgba="0 0 1 0.8" />
+  </material>
+  <material name="white">
+    <color rgba="1 1 1 0.8" />
+  </material>
+  <material name="gray">
+    <color rgba="0.5 0.5 0.5 0.8" />
+  </material>
+  <material name="black">
+    <color rgba="0.1 0.1 0.1 0.8" />
+  </material>
+
+  <!-- Base Link -->
+  <link name="base_link">
+    <visual>
+      <geometry>
+        <box size="${base_width} ${base_depth} ${base_height}" />
+      </geometry>
+      <material name="blue" />
+    </visual>
+    <collision>
+      <geometry>
+        <box size="${base_width} ${base_depth} ${base_height}" />
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="10.0" />
+      <inertia 
+        ixx="0.2" ixy="0.0" ixz="0.0" 
+        iyy="0.3" iyz="0.0" izz="0.2" />
+    </inertial>
+  </link>
+
+  <!-- Head -->
+  <link name="head">
+    <visual>
+      <geometry>
+        <sphere radius="0.15" />
+      </geometry>
+      <material name="white" />
+    </visual>
+    <collision>
+      <geometry>
+        <sphere radius="0.15" />
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="2.0" />
+      <inertia 
+        ixx="0.015" ixy="0.0" ixz="0.0" 
+        iyy="0.015" iyz="0.0" izz="0.015" />
+    </inertial>
+  </link>
+
+  <joint name="neck_joint" type="revolute">
+    <parent link="base_link" />
+    <child link="head" />
+    <origin xyz="0 0 ${base_height/2 + 0.15}" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+    <limit lower="${-M_PI/3}" upper="${M_PI/3}" effort="100" velocity="3.0" />
+  </joint>
+
+  <!-- Head-mounted sensors -->
+  <link name="camera_link">
+    <inertial>
+      <mass value="0.1" />
+      <inertia 
+        ixx="0.001" ixy="0.0" ixz="0.0" 
+        iyy="0.001" iyz="0.0" izz="0.001" />
+    </inertial>
+  </link>
+  
+  <joint name="camera_joint" type="fixed">
+    <parent link="head" />
+    <child link="camera_link" />
+    <origin xyz="0.05 0 0" rpy="0 0 0" />
+  </joint>
+
+  <!-- Left Arm -->
+  <link name="left_shoulder">
+    <visual>
+      <geometry>
+        <cylinder length="0.2" radius="0.05" />
+      </geometry>
+      <material name="gray" />
+    </visual>
+    <collision>
+      <geometry>
+        <cylinder length="0.2" radius="0.05" />
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="1.0" />
+      <inertia 
+        ixx="0.005" ixy="0.0" ixz="0.0" 
+        iyy="0.005" iyz="0.0" izz="0.0005" />
+    </inertial>
+  </link>
+
+  <joint name="left_shoulder_yaw" type="revolute">
+    <parent link="base_link" />
+    <child link="left_shoulder" />
+    <origin xyz="${base_width/2 + 0.1} 0.1 ${base_height/4}" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="${-M_PI/2}" upper="${M_PI/2}" effort="50" velocity="2.0" />
+  </joint>
+
+  <link name="left_upper_arm">
+    <visual>
+      <geometry>
+        <cylinder length="0.3" radius="0.04" />
+      </geometry>
+      <material name="gray" />
+    </visual>
+    <collision>
+      <geometry>
+        <cylinder length="0.3" radius="0.04" />
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="0.8" />
+      <inertia 
+        ixx="0.006" ixy="0.0" ixz="0.0" 
+        iyy="0.006" iyz="0.0" izz="0.0005" />
+    </inertial>
+  </link>
+
+  <joint name="left_shoulder_pitch" type="revolute">
+    <parent link="left_shoulder" />
+    <child link="left_upper_arm" />
+    <origin xyz="0.1 0 -0.1" rpy="0 0 0" />
+    <axis xyz="1 0 0" />
+    <limit lower="${-M_PI/2}" upper="${M_PI/2}" effort="50" velocity="2.0" />
+  </joint>
+
+  <!-- Right Arm (similar structure) -->
+  <link name="right_shoulder">
+    <visual>
+      <geometry>
+        <cylinder length="0.2" radius="0.05" />
+      </geometry>
+      <material name="gray" />
+    </visual>
+    <collision>
+      <geometry>
+        <cylinder length="0.2" radius="0.05" />
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="1.0" />
+      <inertia 
+        ixx="0.005" ixy="0.0" ixz="0.0" 
+        iyy="0.005" iyz="0.0" izz="0.0005" />
+    </inertial>
+  </link>
+
+  <joint name="right_shoulder_yaw" type="revolute">
+    <parent link="base_link" />
+    <child link="right_shoulder" />
+    <origin xyz="${base_width/2 + 0.1} -0.1 ${base_height/4}" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="${-M_PI/2}" upper="${M_PI/2}" effort="50" velocity="2.0" />
+  </joint>
+
+  <link name="right_upper_arm">
+    <visual>
+      <geometry>
+        <cylinder length="0.3" radius="0.04" />
+      </geometry>
+      <material name="gray" />
+    </visual>
+    <collision>
+      <geometry>
+        <cylinder length="0.3" radius="0.04" />
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="0.8" />
+      <inertia 
+        ixx="0.006" ixy="0.0" ixz="0.0" 
+        iyy="0.006" iyz="0.0" izz="0.0005" />
+    </inertial>
+  </link>
+
+  <joint name="right_shoulder_pitch" type="revolute">
+    <parent link="right_shoulder" />
+    <child link="right_upper_arm" />
+    <origin xyz="0.1 0 -0.1" rpy="0 0 0" />
+    <axis xyz="1 0 0" />
+    <limit lower="${-M_PI/2}" upper="${M_PI/2}" effort="50" velocity="2.0" />
+  </joint>
+
+  <!-- Left Leg -->
+  <link name="left_hip">
+    <visual>
+      <geometry>
+        <cylinder length="0.15" radius="0.06" />
+      </geometry>
+      <material name="gray" />
+    </visual>
+    <collision>
+      <geometry>
+        <cylinder length="0.15" radius="0.06" />
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="1.5" />
+      <inertia 
+        ixx="0.008" ixy="0.0" ixz="0.0" 
+        iyy="0.008" iyz="0.0" izz="0.001" />
+    </inertial>
+  </link>
+
+  <joint name="left_hip_yaw" type="revolute">
+    <parent link="base_link" />
+    <child link="left_hip" />
+    <origin xyz="${-base_width/2 - 0.075} 0.08 ${-base_height/2 + 0.075}" rpy="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit lower="${-M_PI/6}" upper="${M_PI/6}" effort="150" velocity="2.0" />
+  </joint>
+
+  <!-- Define more links and joints as needed... -->
+
+  <!-- Gazebo-specific configurations -->
+  <gazebo reference="base_link">
+    <material>Gazebo/Blue</material>
+  </gazebo>
+  
+  <gazebo reference="head">
+    <material>Gazebo/White</material>
+  </gazebo>
+  
+  <gazebo reference="camera_link">
+    <sensor name="camera" type="camera">
+      <always_on>true</always_on>
+      <update_rate>30</update_rate>
+      <camera name="head_camera">
+        <horizontal_fov>1.047</horizontal_fov> <!-- 60 degrees -->
+        <image>
+          <width>640</width>
+          <height>480</height>
+          <format>R8G8B8</format>
+        </image>
+        <clip>
+          <near>0.1</near>
+          <far>10</far>
+        </clip>
+        <noise>
+          <type>gaussian</type>
+          <mean>0.0</mean>
+          <stddev>0.007</stddev>
+        </noise>
+      </camera>
+      <plugin name="camera_controller" filename="libgazebo_ros_camera.so">
+        <ros>
+          <namespace>/humanoid</namespace>
+          <remapping>image_raw:=camera/image_raw</remapping>
+          <remapping>camera_info:=camera/camera_info</remapping>
+        </ros>
+        <camera_name>head_camera</camera_name>
+        <frame_name>camera_link</frame_name>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+  <!-- IMU Sensor -->
+  <gazebo reference="base_link">
+    <sensor name="imu_sensor" type="imu">
+      <always_on>true</always_on>
+      <update_rate>100</update_rate>
+      <imu>
+        <angular_velocity>
+          <x>
+            <noise type="gaussian">
+              <mean>0.0</mean>
+              <stddev>0.0017</stddev>
+            </noise>
+          </x>
+          <y>
+            <noise type="gaussian">
+              <mean>0.0</mean>
+              <stddev>0.0017</stddev>
+            </noise>
+          </y>
+          <z>
+            <noise type="gaussian">
+              <mean>0.0</mean>
+              <stddev>0.0017</stddev>
+            </noise>
+          </z>
+        </angular_velocity>
+        <linear_acceleration>
+          <x>
+            <noise type="gaussian">
+              <mean>0.0</mean>
+              <stddev>0.017</stddev>
+            </noise>
+          </x>
+          <y>
+            <noise type="gaussian">
+              <mean>0.0</mean>
+              <stddev>0.017</stddev>
+            </noise>
+          </y>
+          <z>
+            <noise type="gaussian">
+              <mean>0.0</mean>
+              <stddev>0.017</stddev>
+            </noise>
+          </z>
+        </linear_acceleration>
+      </imu>
+      <plugin name="imu_plugin" filename="libgazebo_ros_imu.so">
+        <ros>
+          <namespace>/humanoid</namespace>
+          <remapping>~/out:=imu/data</remapping>
+        </ros>
+        <frame_name>base_link</frame_name>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+  <!-- LiDAR Sensor -->
+  <link name="lidar_link">
+    <inertial>
+      <mass value="0.5" />
+      <inertia 
+        ixx="0.001" ixy="0.0" ixz="0.0" 
+        iyy="0.001" iyz="0.0" izz="0.001" />
+    </inertial>
+  </link>
+  
+  <joint name="lidar_joint" type="fixed">
+    <parent link="base_link" />
+    <child link="lidar_link" />
+    <origin xyz="0 0 ${base_height/2}" rpy="0 0 0" />
+  </joint>
+
+  <gazebo reference="lidar_link">
+    <sensor name="lidar_2d" type="ray">
+      <ray>
+        <scan>
+          <horizontal>
+            <samples>720</samples>
+            <resolution>1</resolution>
+            <min_angle>-3.14159</min_angle> <!-- -π -->
+            <max_angle>3.14159</max_angle>   <!-- π -->
+          </horizontal>
+        </scan>
+        <range>
+          <min>0.1</min>
+          <max>10.0</max>
+          <resolution>0.01</resolution>
+        </range>
+      </ray>
+      <plugin name="lidar_controller" filename="libgazebo_ros_laser.so">
+        <ros>
+          <namespace>/humanoid</namespace>
+          <remapping>scan:=scan</remapping>
+        </ros>
+        <frame_name>lidar_link</frame_name>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+  <!-- Joint state publisher plugin -->
+  <gazebo>
+    <plugin name="joint_state_publisher" filename="libgazebo_ros_joint_state_publisher.so">
+      <ros>
+        <namespace>/humanoid</namespace>
+        <remapping>~/out:=joint_states</remapping>
+      </ros>
+      <update_rate>50</update_rate>
+      <joint_name>neck_joint</joint_name>
+      <joint_name>left_shoulder_yaw</joint_name>
+      <joint_name>left_shoulder_pitch</joint_name>
+      <joint_name>right_shoulder_yaw</joint_name>
+      <joint_name>right_shoulder_pitch</joint_name>
+      <joint_name>left_hip_yaw</joint_name>
+    </plugin>
+  </gazebo>
+
+</robot>
+```
+
+## Step 3: Create Environment Worlds
+
+Create a complex indoor world `worlds/complex_indoor.sdf`:
+
+```xml
+<?xml version="1.0" ?>
+<sdf version="1.7">
+  <world name="complex_indoor">
+    <!-- Include standard models -->
+    <include>
+      <uri>model://ground_plane</uri>
+    </include>
+    <include>
+      <uri>model://sun</uri>
+    </include>
+
+    <!-- Physics configuration -->
+    <physics name="default" type="ode">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+      <real_time_update_rate>1000</real_time_update_rate>
+      <gravity>0 0 -9.8</gravity>
+    </physics>
+
+    <!-- Main room structure -->
+    <model name="main_structure" static="true">
+      <!-- Floor -->
+      <link name="floor">
+        <pose>0 0 0 0 0 0</pose>
+        <collision name="floor_collision">
+          <geometry>
+            <box>
+              <size>20 20 0.1</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="floor_visual">
+          <geometry>
+            <box>
+              <size>20 20 0.1</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.7 0.7 0.7 1</ambient>
+            <diffuse>0.7 0.7 0.7 1</diffuse>
+          </material>
+        </visual>
+      </link>
+
+      <!-- Walls -->
+      <link name="north_wall">
+        <pose>0 10 2 0 0 0</pose>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>20 0.2 4</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>20 0.2 4</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.8 0.8 0.8 1</ambient>
+            <diffuse>0.8 0.8 0.8 1</diffuse>
+          </material>
+        </visual>
+      </link>
+
+      <!-- Continue with other walls -->
+      <link name="south_wall">
+        <pose>0 -10 2 0 0 0</pose>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>20 0.2 4</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>20 0.2 4</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.8 0.8 0.8 1</ambient>
+            <diffuse>0.8 0.8 0.8 1</diffuse>
+          </material>
+        </visual>
+      </link>
+
+      <link name="west_wall">
+        <pose>-10 0 2 0 0 0</pose>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>0.2 20 4</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>0.2 20 4</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.8 0.8 0.8 1</ambient>
+            <diffuse>0.8 0.8 0.8 1</diffuse>
+          </material>
+        </visual>
+      </link>
+
+      <link name="east_wall">
+        <pose>10 0 2 0 0 0</pose>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>0.2 20 4</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>0.2 20 4</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.8 0.8 0.8 1</ambient>
+            <diffuse>0.8 0.8 0.8 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Furniture -->
+    <model name="table1">
+      <pose>-3 2 0 0 0 0</pose>
+      <link name="table_top">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>1.5 0.8 0.05</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>1.5 0.8 0.05</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.6 0.4 0.2 1</ambient>
+            <diffuse>0.6 0.4 0.2 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <link name="leg1">
+        <pose>-0.7 -0.35 0.4 0 0 0</pose>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>0.05 0.05 0.8</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>0.05 0.05 0.8</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.6 0.4 0.2 1</ambient>
+            <diffuse>0.6 0.4 0.2 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <!-- Add more legs -->
+    </model>
+
+    <!-- Stairs for locomotion testing -->
+    <model name="stairs" static="true">
+      <link name="step1">
+        <pose>5 0 0.18 0 0 0</pose>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>1.5 2 0.18</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>1.5 2 0.18</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.5 0.5 0.5 1</ambient>
+            <diffuse>0.5 0.5 0.5 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <link name="step2">
+        <pose>5 0 0.36 0 0 0</pose>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>1.5 2 0.18</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>1.5 2 0.18</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.5 0.5 0.5 1</ambient>
+            <diffuse>0.5 0.5 0.5 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <link name="step3">
+        <pose>5 0 0.54 0 0 0</pose>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>1.5 2 0.18</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>1.5 2 0.18</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.5 0.5 0.5 1</ambient>
+            <diffuse>0.5 0.5 0.5 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Doorway -->
+    <model name="doorway" static="true">
+      <link name="left_jamb">
+        <pose>0 5 1 0 0 0</pose>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>0.2 0.2 2</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>0.2 0.2 2</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.3 0.2 0.1 1</ambient>
+            <diffuse>0.3 0.2 0.1 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <link name="right_jamb">
+        <pose>2 5 1 0 0 0</pose>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>0.2 0.2 2</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>0.2 0.2 2</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.3 0.2 0.1 1</ambient>
+            <diffuse>0.3 0.2 0.1 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+  </world>
+</sdf>
+```
+
+## Step 4: Create the Launch File
+
+Create the main launch file `launch/digital_twin.launch.py`:
+
+```python
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, RegisterEventHandler
+from launch.event_handlers import OnProcessExit
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
+from launch_ros.actions import Node
+from launch_ros.substitutions import FindPackageShare
+from ament_index_python.packages import get_package_share_directory
+import os
+
+def generate_launch_description():
+    # Package names
+    pkg_gazebo_ros = get_package_share_directory('gazebo_ros')
+    pkg_humanoid_digital_twin = get_package_share_directory('humanoid_digital_twin')
+    pkg_ros_gz_sim = get_package_share_directory('ros_gz_sim')
+    
+    # Launch configuration variables
+    use_sim_time = LaunchConfiguration('use_sim_time')
+    robot_name = LaunchConfiguration('robot_name')
+    world = LaunchConfiguration('world')
+    
+    # Declare launch arguments
+    declare_use_sim_time = DeclareLaunchArgument(
+        'use_sim_time',
+        default_value='true',
+        description='Use simulation clock if true'
+    )
+    
+    declare_robot_name = DeclareLaunchArgument(
+        'robot_name',
+        default_value='humanoid_robot',
+        description='Name of the robot'
+    )
+    
+    declare_world = DeclareLaunchArgument(
+        'world',
+        default_value=os.path.join(pkg_humanoid_digital_twin, 'worlds', 'complex_indoor.sdf'),
+        description='Path to the world file'
+    )
+    
+    # Robot state publisher node
+    robot_state_publisher = Node(
+        package='robot_state_publisher',
+        executable='robot_state_publisher',
+        name='robot_state_publisher',
+        parameters=[
+            {'use_sim_time': use_sim_time},
+            {'robot_description': Command([
+                'xacro ', 
+                PathJoinSubstitution([
+                    FindPackageShare('humanoid_digital_twin'),
+                    'models', 'humanoid_robot', 'urdf', 'humanoid_with_sensors.urdf.xacro'
+                ])
+            ])}
+        ]
+    )
+    
+    # Gazebo launch
+    gazebo = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            os.path.join(pkg_gazebo_ros, 'launch', 'gazebo.launch.py')
+        ),
+        launch_arguments={
+            'world': world,
+            'verbose': 'true',
+        }.items()
+    )
+    
+    # Spawn robot in Gazebo
+    spawn_robot = Node(
+        package='gazebo_ros',
+        executable='spawn_entity.py',
+        arguments=[
+            '-topic', 'robot_description',
+            '-entity', robot_name,
+            '-x', '0.0',
+            '-y', '0.0',
+            '-z', '1.0',
+            '-R', '0.0',
+            '-P', '0.0',
+            '-Y', '0.0'
+        ],
+        output='screen'
+    )
+    
+    # RViz2 node
+    rviz_config = os.path.join(pkg_humanoid_digital_twin, 'rviz', 'digital_twin.rviz')
+    rviz = Node(
+        package='rviz2',
+        executable='rviz2',
+        name='rviz2',
+        arguments=['-d', rviz_config],
+        parameters=[{'use_sim_time': use_sim_time}],
+        output='screen'
+    )
+    
+    # Joint state publisher GUI for manual control (optional)
+    joint_state_publisher_gui = Node(
+        package='joint_state_publisher_gui',
+        executable='joint_state_publisher_gui',
+        name='joint_state_publisher_gui',
+        parameters=[{'use_sim_time': use_sim_time}],
+        output='screen'
+    )
+    
+    return LaunchDescription([
+        declare_use_sim_time,
+        declare_robot_name,
+        declare_world,
+        robot_state_publisher,
+        gazebo,
+        spawn_robot,
+        rviz,
+        joint_state_publisher_gui,
+    ])
+```
+
+## Step 5: Create Configuration Files
+
+Create `config/robot_params.yaml`:
+
+```yaml
+humanoid:
+  controller_manager:
+    ros__parameters:
+      update_rate: 100  # Hz
+
+  joint_state_broadcaster:
+    type: joint_state_broadcaster/JointStateBroadcaster
+
+  head_controller:
+    type: position_controllers/JointGroupPositionController
+    joints:
+      - neck_joint
+
+  left_arm_controller:
+    type: position_controllers/JointGroupPositionController
+    joints:
+      - left_shoulder_yaw
+      - left_shoulder_pitch
+
+  right_arm_controller:
+    type: position_controllers/JointGroupPositionController
+    joints:
+      - right_shoulder_yaw
+      - right_shoulder_pitch
+```
+
+Create `config/sensors.yaml`:
+
+```yaml
+humanoid:
+  ros__parameters:
+    camera:
+      topic: "/humanoid/camera/image_raw"
+      info_topic: "/humanoid/camera/camera_info"
+      update_rate: 30.0
+      frame_id: "camera_link"
+    
+    imu:
+      topic: "/humanoid/imu/data"
+      frame_id: "base_link"
+      update_rate: 100.0
+      has_orientation: true
+      has_angular_velocity: true
+      has_linear_acceleration: true
+    
+    lidar:
+      topic: "/humanoid/scan"
+      frame_id: "lidar_link"
+      update_rate: 10
+      range_min: 0.1
+      range_max: 10.0
+```
+
+## Step 6: Create an RViz Configuration
+
+Create `rviz/digital_twin.rviz`:
+
+```yaml
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Displays:
+    - Alpha: 0.5
+      Cell Size: 1
+      Class: rviz_default_plugins/Grid
+      Color: 160; 160; 164
+      Enabled: true
+      Line Style:
+        Line Width: 0.029999999329447746
+        Value: Lines
+      Name: Grid
+      Normal Cell Count: 0
+      Offset:
+        X: 0
+        Y: 0
+        Z: 0
+      Plane: XY
+      Plane Cell Count: 10
+      Reference Frame: <Fixed Frame>
+      Value: true
+    - Alpha: 1
+      Class: rviz_default_plugins/RobotModel
+      Collision Enabled: false
+      Description File: ""
+      Description Source: Topic
+      Description Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /robot_description
+      Enabled: true
+      Links:
+        All Links Enabled: true
+        Expand Joint Details: false
+        Expand Link Details: false
+        Expand Tree: false
+        Link Tree Style: Links in Alphabetic Order
+      Name: RobotModel
+      TF Prefix: ""
+      Update Interval: 0
+      Value: true
+      Visual Enabled: true
+    - Class: rviz_default_plugins/TF
+      Enabled: true
+      Frame Timeout: 15
+      Frames:
+        All Enabled: true
+      Marker Scale: 1
+      Name: TF
+      Show Arrows: true
+      Show Axes: true
+      Show Names: false
+      Tree:
+        {}
+      Update Interval: 0
+      Value: true
+    - Class: rviz_default_plugins/Image
+      Enabled: true
+      Max Value: 1
+      Median window: 5
+      Min Value: 0
+      Name: Camera
+      Normalize Range: true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /humanoid/camera/image_raw
+      Value: true
+    - Alpha: 1
+      Buffer Length: 1
+      Class: rviz_default_plugins/Range
+      Color: 255; 255; 255
+      Enabled: true
+      Name: LaserScan
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /humanoid/scan
+      Value: true
+  Enabled: true
+  Global Options:
+    Background Color: 48; 48; 48
+    Fixed Frame: odom
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/Interact
+      Hide Inactive Objects: true
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+    - Class: rviz_default_plugins/FocusCamera
+  Transformation:
+    Current:
+      Class: rviz_default_plugins/TF
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 10
+      Enable Stereo Rendering:
+        Stereo Eye Separation: 0.05999999865889549
+        Stereo Focal Distance: 1
+        Swap Stereo Eyes: false
+        Value: false
+      Focal Point:
+        X: 0
+        Y: 0
+        Z: 0
+      Focal Shape Fixed Size: true
+      Focal Shape Size: 0.05000000074505806
+      Invert Z Axis: false
+      Name: Current View
+      Near Clip Distance: 0.009999999776482582
+      Pitch: 0.5
+      Target Frame: base_link
+      Value: Orbit (rviz)
+      Yaw: 0.5
+    Saved: ~
+Window Geometry:
+  Camera:
+    collapsed: false
+  Displays:
+    collapsed: false
+  Height: 800
+  Hide Left Dock: false
+  Hide Right Dock: false
+  QMainWindow State: 000000ff00000000fd000000040000000000000156000002a2fc0200000008fb0000001200530065006c0065006300740069006f006e00000001e10000009b0000005d00fffffffb0000001e0054006f006f006c002000500072006f007000650072007400690065007302000001ed000001df00000185000000a3fb000000120056006900650077007300200054006f006f02000001df000002110000018500000122fb000000200054006f006f006c002000500072006f0070006500720074006900650073003203000002880000011d000002210000017afb000000100044006900730070006c006100790073010000003a000002a2000000c900fffffffb0000002000730065006c0065006300740069006f006e00200062007500660066006500720200000138000000aa000025a9000002a4fb00000014005700690064006500530074006500720065006f02000000e6000000d2000003ee0000030bfb0000000c004b0069006e0065006300740200000186000001060000030c00000261000000010000010f000002a2fc0200000003fb0000001e0054006f006f006c002000500072006f00700065007200740069006500730100000041000000780000000000000000fb0000000a00560069006500770073010000003a000002a2000000a500fffffffb0000001200530065006c0065006300740069006f006e010000025a000000b200000000000000000000000200000490000000a9fc0100000001fb0000000a00560069006500770073030000004e00000080000002e10000019700000003000004420000003efc0100000002fb0000000800540069006d00650100000000000004420000000000000000fb0000000800540069006d0065010000000000000450000000000000000000000282000002a200000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000
+  Width: 1200
+  X: 100
+  Y: 50
+```
+
+## Step 7: Create a Control Script
+
+Create a Python script to test the digital twin system `scripts/sensor_validator.py`:
+
+```python
+#!/usr/bin/env python3
+
+import rclpy
+from rclpy.node import Node
+from sensor_msgs.msg import Image, Imu, LaserScan
+from geometry_msgs.msg import Twist
+from std_msgs.msg import Float64MultiArray
+import time
+
+class DigitalTwinValidator(Node):
+    def __init__(self):
+        super().__init__('digital_twin_validator')
+        
+        # Subscribers for sensor data
+        self.camera_subscription = self.create_subscription(
+            Image,
+            '/humanoid/camera/image_raw',
+            self.camera_callback,
+            10
+        )
+        
+        self.imu_subscription = self.create_subscription(
+            Imu,
+            '/humanoid/imu/data',
+            self.imu_callback,
+            10
+        )
+        
+        self.lidar_subscription = self.create_subscription(
+            LaserScan,
+            '/humanoid/scan',
+            self.lidar_callback,
+            10
+        )
+        
+        # Publishers for commands
+        self.joint_cmd_publisher = self.create_publisher(
+            Float64MultiArray,
+            '/humanoid/joint_commands',
+            10
+        )
+        
+        self.cmd_vel_publisher = self.create_publisher(
+            Twist,
+            '/humanoid/cmd_vel',
+            10
+        )
+        
+        # Data collection variables
+        self.received_camera_data = False
+        self.received_imu_data = False
+        self.received_lidar_data = False
+        
+        self.camera_counter = 0
+        self.imu_counter = 0
+        self.lidar_counter = 0
+        
+        # Timer for periodic validation
+        self.timer = self.create_timer(2.0, self.validation_callback)
+        
+        # Test timer
+        self.test_timer = self.create_timer(5.0, self.test_robot_movement)
+        
+        self.get_logger().info('Digital Twin Validator initialized')
+
+    def camera_callback(self, msg):
+        self.received_camera_data = True
+        self.camera_counter += 1
+        if self.camera_counter % 30 == 0:  # Log every 30 messages
+            self.get_logger().info(f'Camera data received: {msg.width}x{msg.height}')
+
+    def imu_callback(self, msg):
+        self.received_imu_data = True
+        self.imu_counter += 1
+        if self.imu_counter % 50 == 0:  # Log every 50 messages
+            self.get_logger().info(f'IMU: Acc=({msg.linear_acceleration.x:.2f}, {msg.linear_acceleration.y:.2f}, {msg.linear_acceleration.z:.2f})')
+
+    def lidar_callback(self, msg):
+        self.received_lidar_data = True
+        self.lidar_counter += 1
+        if self.lidar_counter % 10 == 0:  # Log every 10 messages
+            range_count = len([r for r in msg.ranges if 0.1 < r < 10.0])
+            self.get_logger().info(f'Lidar: {range_count} valid ranges out of {len(msg.ranges)}')
+
+    def validation_callback(self):
+        status = (
+            f"Validation Status - Camera: {self.received_camera_data}, "
+            f"IMU: {self.received_imu_data}, "
+            f"Lidar: {self.received_lidar_data}"
+        )
+        self.get_logger().info(status)
+
+    def test_robot_movement(self):
+        # Send test joint commands
+        cmd_msg = Float64MultiArray()
+        cmd_msg.data = [0.2, 0.3, -0.3, 0.1]  # Example joint values
+        self.joint_cmd_publisher.publish(cmd_msg)
+        self.get_logger().info('Test joint commands published')
+
+def main(args=None):
+    rclpy.init(args=args)
+    validator = DigitalTwinValidator()
+    
+    try:
+        rclpy.spin(validator)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        validator.destroy_node()
+        rclpy.shutdown()
+
+if __name__ == '__main__':
+    main()
+```
+
+## Step 8: Create the Package Files
+
+Create `package.xml`:
+
+```xml
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>humanoid_digital_twin</name>
+  <version>0.1.0</version>
+  <description>Digital twin system for humanoid robot simulation and HRI</description>
+  <maintainer email="maintainer@todo.todo">Your Name</maintainer>
+  <license>TODO: License declaration</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+
+  <depend>rclpy</depend>
+  <depend>std_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>tf2_ros</depend>
+  <depend>robot_state_publisher</depend>
+  <depend>joint_state_publisher</joint_state_publisher>
+  <depend>joint_state_publisher_gui</joint_state_publisher_gui>
+  <depend>rviz2</depend>
+  <depend>xacro</depend>
+  <exec_depend>gazebo_ros_pkgs</exec_depend>
+  <exec_depend>ros_gz_sim</exec_depend>
+
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
+```
+
+Create `setup.py`:
+
+```python
+from setuptools import setup
+from glob import glob
+import os
+
+package_name = 'humanoid_digital_twin'
+
+setup(
+    name=package_name,
+    version='0.1.0',
+    packages=[package_name],
+    data_files=[
+        ('share/ament_index/resource_index/packages',
+            ['resource/' + package_name]),
+        ('share/' + package_name, ['package.xml']),
+        (os.path.join('share', package_name, 'launch'), glob('launch/*.launch.py')),
+        (os.path.join('share', package_name, 'config'), glob('config/*.yaml')),
+        (os.path.join('share', package_name, 'worlds'), glob('worlds/*.sdf')),
+        (os.path.join('share', package_name, 'models', 'humanoid_robot', 'urdf'), 
+         glob('models/humanoid_robot/urdf/*.urdf.xacro')),
+        (os.path.join('share', package_name, 'rviz'), glob('rviz/*.rviz')),
+        (os.path.join('share', package_name, 'scripts'), glob('scripts/*.py')),
+    ],
+    install_requires=['setuptools'],
+    zip_safe=True,
+    maintainer='Your Name',
+    maintainer_email='your.email@example.com',
+    description='Digital twin system for humanoid robot simulation and HRI',
+    license='TODO: License declaration',
+    tests_require=['pytest'],
+    entry_points={
+        'console_scripts': [
+            'digital_twin_validator = humanoid_digital_twin.sensors_validator:main',
+            'sensor_validator = scripts.sensor_validator:main',
+        ],
+    },
+)
+```
+
+## Step 9: Build and Test the Digital Twin
+
+1. Build the package:
+```bash
+cd ~/ros2_ws
+colcon build --packages-select humanoid_digital_twin
+source install/setup.bash
+```
+
+2. Launch the digital twin:
+```bash
+ros2 launch humanoid_digital_twin digital_twin.launch.py
+```
+
+3. In another terminal, run the validation script:
+```bash
+ros2 run humanoid_digital_twin sensor_validator
+```
+
+4. Test joint control:
+```bash
+# Send joint commands
+ros2 topic pub /humanoid/joint_commands std_msgs/Float64MultiArray '{data: [0.1, 0.2, -0.2, 0.1, -0.1, 0.0]}'
+```
+
+5. Monitor sensor data:
+```bash
+# Check camera feed
+ros2 run image_view image_view __ns:=/humanoid
+
+# Monitor IMU data
+ros2 topic echo /humanoid/imu/data
+
+# Monitor LiDAR data
+ros2 topic echo /humanoid/scan
+```
+
+## Step 10: Advanced Testing Scenarios
+
+### Navigation Test
+```bash
+# Test navigation in the complex environment
+ros2 run nav2_test_nodes simple_navigator
+```
+
+### Human-Robot Interaction Test
+Create a simple HRI test script:
+
+```python
+# In scripts/hri_demo.py
+#!/usr/bin/env python3
+
+import rclpy
+from rclpy.node import Node
+from builtin_interfaces.msg import Duration
+from control_msgs.msg import JointTrajectoryControllerState
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+import time
+
+class HRIDemo(Node):
+    def __init__(self):
+        super().__init__('hri_demo')
+        
+        self.trajectory_publisher = self.create_publisher(
+            JointTrajectory,
+            '/humanoid/joint_trajectory_controller/joint_trajectory',
+            10
+        )
+        
+        self.get_logger().info('HRI Demo node initialized')
+
+    def wave_hello(self):
+        # Create a waving motion trajectory
+        trajectory = JointTrajectory()
+        trajectory.joint_names = ['left_shoulder_yaw', 'left_shoulder_pitch']
+        
+        # Define trajectory points
+        point1 = JointTrajectoryPoint()
+        point1.positions = [0.0, 0.0]  # Initial position
+        point1.time_from_start = Duration(sec=1)
+        
+        point2 = JointTrajectoryPoint()
+        point2.positions = [0.5, 0.3]  # Raised arm
+        point2.time_from_start = Duration(sec=2)
+        
+        point3 = JointTrajectoryPoint()
+        point3.positions = [0.5, -0.3]  # Waving motion
+        point3.time_from_start = Duration(sec=2.5)
+        
+        point4 = JointTrajectoryPoint()
+        point4.positions = [0.5, 0.3]   # Back to waving position
+        point4.time_from_start = Duration(sec=3.0)
+        
+        point5 = JointTrajectoryPoint()
+        point5.positions = [0.0, 0.0]   # Return to initial
+        point5.time_from_start = Duration(sec=4.0)
+        
+        trajectory.points = [point1, point2, point3, point4, point5]
+        
+        # Publish trajectory
+        self.trajectory_publisher.publish(trajectory)
+        self.get_logger().info('Published waving trajectory')
+
+def main(args=None):
+    rclpy.init(args=args)
+    hri_demo = HRIDemo()
+    
+    # Wait for system to be ready
+    time.sleep(2)
+    
+    # Perform the waving demo
+    hri_demo.wave_hello()
+    
+    # Keep node alive to see results
+    time.sleep(5)
+    
+    hri_demo.destroy_node()
+    rclpy.shutdown()
+
+if __name__ == '__main__':
+    main()
+```
+
+## Troubleshooting Common Issues
+
+1. **Gazebo Not Starting**: Check if the world file path is correct
+2. **Robot Not Spawning**: Verify URDF file syntax and joint names
+3. **No Sensor Data**: Check Gazebo plugins and ROS topic mappings
+4. **Performance Issues**: Reduce simulation complexity or update rates
+5. **TF Issues**: Ensure all frames are properly connected in the transform tree
+
+## Summary
+
+In this hands-on exercise, you've created a complete humanoid digital twin system that includes:
+- A robot model with integrated sensors (camera, IMU, LiDAR)
+- A complex indoor environment for testing
+- ROS integration for communication and control
+- Validation tools to verify system functionality
+- HRI testing capabilities
+
+This digital twin system provides a safe, cost-effective platform for developing and testing humanoid robot behaviors before deploying on physical hardware. The system can be extended with additional sensors, more complex environments, and advanced HRI features as needed for your specific applications.

@@ -1,0 +1,8 @@
+<svg width="200" height="200" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+  <rect x="10" y="10" width="180" height="180" rx="20" fill="#fbbc04" stroke="#e27c0c" stroke-width="4"/>
+  <path d="M50,80 L150,80 L150,120 L100,160 L50,120 Z" fill="white" stroke="#333" stroke-width="2"/>
+  <path d="M50,120 L100,80 L150,120" fill="none" stroke="#333" stroke-width="4" stroke-linejoin="round"/>
+  <circle cx="100" cy="100" r="20" fill="#fbbc04" stroke="#333" stroke-width="2"/>
+  <circle cx="100" cy="100" r="10" fill="#333"/>
+  <text x="100" y="195" text-anchor="middle" fill="white" font-size="16" font-family="Arial" font-weight="bold">TRANSFER</text>
+</svg>

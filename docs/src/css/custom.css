@@ -1,0 +1,384 @@
+/**
+ * Custom CSS for AI Robotics Book
+ * Physical AI & Humanoid Robotics
+ */
+
+/* You can override the default Infima variables here. */
+:root {
+  --ifm-color-primary: #1a73e8; /* Google-like blue */
+  --ifm-color-primary-dark: #1557b0;
+  --ifm-color-primary-darker: #134da3;
+  --ifm-color-primary-darkest: #0f3d85;
+  --ifm-color-primary-light: #2989e9;
+  --ifm-color-primary-lighter: #3795eb;
+  --ifm-color-primary-lightest: #58a7ee;
+  --ifm-code-font-size: 95%;
+
+  /* Additional custom colors for robotics theme */
+  --robotics-accent: #4285f4; /* Google blue */
+  --robotics-secondary: #34a853; /* Google green */
+  --robotics-warning: #fbbc04; /* Google yellow */
+  --robotics-error: #ea4335; /* Google red */
+
+  /* Background colors */
+  --ifm-color-content: #1a1a1a;
+  --ifm-color-emphasis-0: #f8f9fa;
+  --ifm-color-emphasis-100: #f1f3f4;
+  --ifm-color-emphasis-200: #e9ecef;
+  --ifm-color-emphasis-300: #dee2e6;
+  --ifm-color-emphasis-400: #ced4da;
+  --ifm-color-emphasis-500: #adb5bd;
+  --ifm-color-emphasis-600: #868e96;
+  --ifm-color-emphasis-700: #495057;
+  --ifm-color-emphasis-800: #343a40;
+  --ifm-color-emphasis-900: #212529;
+  --ifm-color-emphasis-1000: #000;
+
+  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.15);
+}
+
+/* Dark theme overrides */
+[data-theme='dark'] {
+  --ifm-color-primary: #4285f4;
+  --ifm-color-primary-dark: #2c6bc9;
+  --ifm-color-primary-darker: #275db1;
+  --ifm-color-primary-darkest: #204a90;
+  --ifm-color-primary-light: #5a96f6;
+  --ifm-color-primary-lighter: #73a7f8;
+  --ifm-color-primary-lightest: #8bb8f9;
+
+  /* Dark theme specific colors */
+  --ifm-background-color: #0d1117;
+  --ifm-background-surface-color: #161b22;
+  --ifm-border-color: #30363d;
+  --ifm-color-content: #e6edf3;
+  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.4);
+}
+
+/* Custom header styling */
+.navbar {
+  background-color: #1a73e8 !important; /* More visible blue */
+  border-bottom: 1px solid #333;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+}
+
+/* Navbar brand (logo/site name) styling */
+.navbar__brand {
+  color: white !important;
+  font-weight: bold;
+}
+
+/* Navbar links styling */
+.navbar__link {
+  color: white !important;
+}
+
+.navbar__link:hover {
+  color: #e8f0fe !important; /* Lighter blue on hover */
+}
+
+/* Mobile menu button styling */
+.navbar__toggle {
+  color: white;
+}
+
+/* Dark mode adjustments */
+html[data-theme='dark'] .navbar {
+  background-color: #0d1117 !important;
+  border-bottom: 1px solid var(--ifm-border-color);
+}
+
+html[data-theme='dark'] .navbar__brand,
+html[data-theme='dark'] .navbar__link {
+  color: white !important;
+}
+
+/* Custom sidebar styling */
+.menu {
+  background-color: var(--ifm-background-surface-color);
+}
+
+/* Custom buttons */
+.button {
+  border-radius: 6px;
+  font-weight: 500;
+}
+
+.button--primary {
+  background-color: var(--robotics-accent);
+  border-color: var(--robotics-accent);
+}
+
+.button--primary:hover {
+  background-color: var(--ifm-color-primary-dark);
+  border-color: var(--ifm-color-primary-dark);
+}
+
+/* Code block styling */
+.docusaurus-highlight-code-line {
+  background-color: rgba(0, 0, 0, 0.15);
+  display: block;
+  margin: 0 calc(-1 * var(--ifm-pre-padding));
+  padding: 0 var(--ifm-pre-padding);
+}
+
+/* Custom admonitions for robotics content */
+.admonition {
+  border-radius: 8px;
+  border-left-width: 4px;
+}
+
+.admonition-note {
+  border-left-color: var(--robotics-accent);
+}
+
+.admonition-tip {
+  border-left-color: var(--robotics-secondary);
+}
+
+.admonition-caution {
+  border-left-color: var(--robotics-warning);
+}
+
+.admonition-danger {
+  border-left-color: var(--robotics-error);
+}
+
+/* Custom styling for headings */
+h1, h2, h3, h4, h5, h6 {
+  font-weight: 600;
+}
+
+h1 {
+  font-size: 2.5rem;
+  margin-bottom: 1rem;
+  color: var(--ifm-heading-color);
+  border-bottom: 2px solid var(--ifm-color-primary-lightest);
+  padding-bottom: 0.5rem;
+}
+
+h2 {
+  font-size: 2rem;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+  color: var(--ifm-heading-color);
+  border-bottom: 1px solid var(--ifm-color-emphasis-300);
+  padding-bottom: 0.3rem;
+}
+
+/* Custom table styling */
+table {
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+}
+
+th, td {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--ifm-color-emphasis-300);
+}
+
+th {
+  background-color: var(--ifm-color-emphasis-100);
+  font-weight: 600;
+}
+
+[data-theme='dark'] th {
+  background-color: var(--ifm-color-emphasis-800);
+}
+
+/* Custom blockquote styling */
+blockquote {
+  border-left: 4px solid var(--ifm-color-primary);
+  background-color: var(--ifm-color-emphasis-100);
+  padding: 1rem 1.5rem;
+  margin: 1.5rem 0;
+  border-radius: 0 8px 8px 0;
+}
+
+[data-theme='dark'] blockquote {
+  background-color: var(--ifm-color-emphasis-800);
+}
+
+/* Custom link styling */
+a {
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+/* Custom footer styling */
+.footer {
+  background-color: #0d1117;
+  border-top: 1px solid var(--ifm-border-color);
+}
+
+/* Robotics-specific elements */
+.robotics-diagram {
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 8px;
+  padding: 1rem;
+  margin: 1rem 0;
+  background-color: var(--ifm-color-emphasis-50);
+}
+
+[data-theme='dark'] .robotics-diagram {
+  background-color: var(--ifm-color-emphasis-800);
+}
+
+/* Custom card styling for module overviews */
+.module-card {
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 8px;
+  padding: 1.5rem;
+  margin: 1rem 0;
+  transition: box-shadow 0.3s ease, transform 0.2s ease;
+}
+
+.module-card:hover {
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  transform: translateY(-2px);
+}
+
+[data-theme='dark'] .module-card {
+  background-color: var(--ifm-color-emphasis-800);
+  border-color: var(--ifm-color-emphasis-600);
+}
+
+/* Navigation improvements */
+.navbar__link:hover {
+  color: var(--robotics-accent);
+}
+
+.navbar__brand {
+  font-weight: 700;
+}
+
+/* Search bar styling */
+.navbar__search input {
+  border-radius: 20px;
+  padding-left: 30px;
+}
+
+/* Custom styling for code blocks */
+.prism-code {
+  border-radius: 8px;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+/* Better spacing for content */
+.main-wrapper {
+  padding-top: 2rem;
+  padding-bottom: 3rem;
+}
+
+/* Custom styling for image containers */
+.img-container {
+  margin: 1.5rem 0;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+}
+
+/* Responsive improvements */
+@media (max-width: 996px) {
+  .navbar-sidebar__brand {
+    padding: 1rem;
+  }
+
+  .menu {
+    padding: 1rem 0;
+  }
+}
+
+/* Footer link styling */
+.footer__link-item:hover {
+  color: var(--robotics-accent);
+  text-decoration: none;
+}
+
+/* Custom styling for the hero section if used */
+.hero {
+  background: linear-gradient(135deg, #1a2a6c, #2a5298, #4285f4);
+  color: white;
+  padding: 4rem 0;
+  text-align: center;
+}
+
+.hero__title {
+  font-size: 3rem;
+  margin-bottom: 1rem;
+  font-weight: 700;
+}
+
+.hero__subtitle {
+  font-size: 1.25rem;
+  opacity: 0.9;
+  margin-bottom: 2rem;
+}
+
+/* Back to top button */
+.back-to-top {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 1000;
+  background-color: var(--ifm-color-primary);
+  color: white;
+  border: none;
+  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.8;
+  transition: opacity 0.3s ease;
+}
+
+.back-to-top:hover {
+  opacity: 1;
+  text-decoration: none;
+  color: white;
+}
+
+/* Improved accessibility */
+.focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
+
+/* Custom styling for API documentation if needed */
+.api-method {
+  display: inline-block;
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+  font-size: 0.8rem;
+  font-weight: bold;
+  text-transform: uppercase;
+  margin-right: 0.5rem;
+}
+
+.api-get {
+  background-color: #e8f0fe;
+  color: #1a73e8;
+}
+
+.api-post {
+  background-color: #e6ffed;
+  color: #137333;
+}
+
+.api-put {
+  background-color: #fef7e6;
+  color: #e27c0c;
+}
+
+.api-delete {
+  background-color: #ffebe9;
+  color: #d93025;
+}

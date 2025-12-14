@@ -1,0 +1,82 @@
+---
+sidebar_position: 1
+---
+
+# Introduction to ROS 2 & Robot Middleware
+
+## What is ROS 2?
+
+Robot Operating System 2 (ROS 2) is not actually an operating system, but rather a flexible framework for writing robot software. It provides a collection of tools, libraries, and conventions that aim to simplify the task of creating complex and robust robot behavior across a wide variety of robotic platforms.
+
+ROS 2 is the evolution of the original Robot Operating System (ROS), redesigned to address the limitations of ROS 1 and provide enhanced features such as:
+- Improved real-time support
+- Better security features
+- Enhanced cross-platform compatibility
+- Modern middleware implementations
+
+## Why ROS 2 is Essential for Humanoids
+
+Humanoid robots represent one of the most complex challenges in robotics, requiring seamless integration of numerous systems:
+- Joint control and motor management
+- Sensor fusion from multiple modalities (cameras, IMUs, force sensors)
+- High-level decision making
+- Real-time motion planning and control
+- Complex safety mechanisms
+
+ROS 2 provides the infrastructure to handle this complexity through:
+
+1. **Distributed Computing**: Multiple computers can work together to control the humanoid's various subsystems
+2. **Modular Architecture**: Different behaviors can be developed independently and integrated
+3. **Standardized Interfaces**: Common message types and services allow for interoperability
+4. **Development Tools**: Rich ecosystem of debugging, visualization, and simulation tools
+
+## Core Communication Patterns
+
+ROS 2 uses several communication patterns to enable different types of interactions between robot software components:
+
+### Nodes
+Nodes are individual processes that perform computation. In a humanoid robot, you might have nodes for:
+- Joint controllers
+- Sensor processing
+- Path planning
+- Behavior management
+- Safety monitoring
+
+### Topics and Publishers/Subscribers
+Topics are named buses over which nodes exchange messages. The publisher-subscriber pattern allows for asynchronous communication:
+- Publishers send data to a topic
+- Subscribers receive data from a topic
+- Multiple publishers and subscribers can use the same topic
+- Communication is loosely coupled and asynchronous
+
+### Services
+Services provide synchronous request/response communication:
+- A client sends a request to a service
+- The service processes the request and sends back a response
+- Similar to a traditional function call across process boundaries
+
+### Actions
+Actions extend services to handle long-running operations:
+- Clients can send goals to an action server
+- Servers can periodically send feedback to clients
+- Results are sent when the goal is complete
+- Clients can cancel goals in progress
+
+## Middleware and DDS
+
+ROS 2 uses DDS (Data Distribution Service) as its underlying middleware. DDS handles:
+- Discovery of nodes on the network
+- Data transmission between nodes
+- Quality of Service (QoS) policies for different types of data
+- Network partitioning and recovery
+
+Different DDS implementations (Fast DDS, Cyclone DDS, RTI Connext) offer different performance characteristics suitable for various robotic applications.
+
+## Getting Ready for Development
+
+Before diving deeper into ROS 2 concepts, ensure you have:
+- A Linux development environment (Ubuntu 20.04 or 22.04 recommended)
+- ROS 2 installation (Humble Hawksbill or Jazzy Jalisco distribution)
+- Basic knowledge of C++ and Python
+
+In the next chapter, we'll dive into creating ROS 2 nodes using Python and explore how to implement the publisher-subscriber pattern for basic robot behavior.

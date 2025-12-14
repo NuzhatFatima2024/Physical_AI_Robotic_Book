@@ -1,0 +1,1066 @@
+---
+sidebar_position: 4
+---
+
+# Vision + Language Fusion
+
+## Introduction to Vision-Language Fusion
+
+Vision-Language (VL) fusion is a critical component of Vision-Language-Action (VLA) robots that enables the integration of visual perception and language understanding to create rich, contextual awareness. Unlike systems that process vision and language separately, VL fusion creates multimodal representations that capture the relationships between visual elements and linguistic concepts, enabling robots to understand complex scenes described in natural language and execute tasks that require both visual perception and language comprehension.
+
+For humanoid robots, VL fusion is particularly important because:
+- Humanoid robots must interact in human environments where objects and spaces are often referred to using language
+- Tasks frequently require understanding both visual scenes and verbal instructions simultaneously
+- Natural human-robot interaction requires shared understanding of the environment
+- Complex manipulation tasks need both visual guidance and linguistic context
+
+## Multimodal Representations
+
+### Joint Vision-Language Embeddings
+
+The foundation of VL fusion lies in creating joint embeddings that represent both visual and linguistic information in a shared space:
+
+```python
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import clip
+from transformers import CLIPProcessor, CLIPModel
+import numpy as np
+
+class VisionLanguageFusion(nn.Module):
+    def __init__(self, embed_dim=512, num_heads=8):
+        super().__init__()
+        
+        # Load pre-trained CLIP model for vision-language backbone
+        self.clip_model = CLIPModel.from_pretrained("openai/clip-vit-base-patch32")
+        self.clip_processor = CLIPProcessor.from_pretrained("openai/clip-vit-base-patch32")
+        
+        # Cross-modal attention for fusion
+        self.vision_to_language_attn = nn.MultiheadAttention(
+            embed_dim=embed_dim, 
+            num_heads=num_heads, 
+            batch_first=True
+        )
+        
+        self.language_to_vision_attn = nn.MultiheadAttention(
+            embed_dim=embed_dim, 
+            num_heads=num_heads, 
+            batch_first=True
+        )
+        
+        # Fusion layers
+        self.fusion_mlp = nn.Sequential(
+            nn.Linear(embed_dim * 2, embed_dim * 4),
+            nn.ReLU(),
+            nn.Dropout(0.1),
+            nn.Linear(embed_dim * 4, embed_dim),
+            nn.LayerNorm(embed_dim)
+        )
+        
+        # Object detection refinement
+        self.object_refinement = nn.Linear(embed_dim, 1)  # Confidence refinement
+        
+    def forward(self, images, text_descriptions):
+        """
+        Fuse vision and language information
+        images: [B, C, H, W] tensor
+        text_descriptions: List of strings
+        """
+        # Get CLIP embeddings
+        vision_features = self.clip_model.get_image_features(images)
+        text_features = self.clip_model.get_text_features(text_descriptions)
+        
+        # Normalize features
+        vision_features = F.normalize(vision_features, dim=-1)
+        text_features = F.normalize(text_features, dim=-1)
+        
+        # Reshape for attention (add sequence dimension)
+        vision_seq = vision_features.unsqueeze(1)  # [B, 1, embed_dim]
+        text_seq = text_features.unsqueeze(1)      # [B, 1, embed_dim]
+        
+        # Cross-attention fusion
+        # Vision attends to language
+        vision_fused, _ = self.vision_to_language_attn(
+            query=vision_seq,
+            key=text_seq,
+            value=text_seq
+        )
+        
+        # Language attends to vision
+        text_fused, _ = self.language_to_vision_attn(
+            query=text_seq,
+            key=vision_seq,
+            value=vision_seq
+        )
+        
+        # Concatenate and apply fusion MLP
+        combined_features = torch.cat([vision_fused.squeeze(1), text_fused.squeeze(1)], dim=-1)
+        fused_features = self.fusion_mlp(combined_features)
+        
+        return {
+            'fused_features': fused_features,
+            'vision_features': vision_features,
+            'text_features': text_features,
+            'similarity_score': torch.sum(vision_features * text_features, dim=-1)
+        }
+
+class ObjectGroundingFusion(nn.Module):
+    """
+    Fuses vision and language to ground referring expressions to objects
+    """
+    def __init__(self, vision_dim=768, text_dim=512, fusion_dim=512):
+        super().__init__()
+        
+        # Vision encoder (for object features)
+        self.vision_encoder = nn.Sequential(
+            nn.Linear(vision_dim, fusion_dim),
+            nn.ReLU(),
+            nn.Dropout(0.1)
+        )
+        
+        # Text encoder
+        self.text_encoder = nn.Sequential(
+            nn.Linear(text_dim, fusion_dim),
+            nn.ReLU(),
+            nn.Dropout(0.1)
+        )
+        
+        # Cross-attention for grounding
+        self.cross_attention = nn.MultiheadAttention(
+            embed_dim=fusion_dim,
+            num_heads=8,
+            batch_first=True
+        )
+        
+        # Grounding classifier
+        self.grounding_head = nn.Sequential(
+            nn.Linear(fusion_dim, fusion_dim // 2),
+            nn.ReLU(),
+            nn.Linear(fusion_dim // 2, 1),
+            nn.Sigmoid()
+        )
+        
+    def forward(self, object_features, text_features):
+        """
+        Ground text descriptions to visual objects
+        object_features: [B, num_objects, vision_dim]
+        text_features: [B, text_dim]
+        """
+        # Encode vision and text features
+        vision_encoded = self.vision_encoder(object_features)
+        text_encoded = self.text_encoder(text_features).unsqueeze(1)  # [B, 1, fusion_dim]
+        
+        # Cross-attention between objects and text
+        attended_vision, attention_weights = self.cross_attention(
+            query=vision_encoded,  # Objects as queries
+            key=text_encoded.expand(-1, vision_encoded.size(1), -1),  # Text as key/value for each object
+            value=text_encoded.expand(-1, vision_encoded.size(1), -1)
+        )
+        
+        # Combine attended features
+        combined_features = torch.cat([vision_encoded, attended_vision], dim=-1)
+        
+        # Grounding scores for each object
+        grounding_scores = self.grounding_head(combined_features).squeeze(-1)  # [B, num_objects]
+        
+        return {
+            'grounding_scores': grounding_scores,
+            'attention_weights': attention_weights,
+            'fused_features': combined_features
+        }
+```
+
+## Scene Understanding and Grounding
+
+### Grounded Scene Understanding
+
+```python
+import cv2
+import numpy as np
+from typing import List, Dict, Tuple
+from dataclasses import dataclass
+
+@dataclass
+class SceneObject:
+    """Represents an object in the scene with vision-language grounding"""
+    id: str
+    name: str
+    bbox: Tuple[int, int, int, int]  # (x1, y1, x2, y2)
+    confidence: float
+    vision_features: torch.Tensor
+    linguistic_description: str
+    grounding_score: float
+
+class GroundedSceneUnderstanding(nn.Module):
+    def __init__(self, fusion_model: VisionLanguageFusion):
+        super().__init__()
+        self.fusion_model = fusion_model
+        self.object_detector = self._init_object_detector()
+        self.segmentation_model = self._init_segmentation_model()
+        
+    def _init_object_detector(self):
+        """Initialize object detection model (using Detectron2 as example)"""
+        # In practice, this would use a pre-trained detector like YOLO or Detectron2
+        return lambda x: self._mock_detect_objects(x)
+    
+    def _init_segmentation_model(self):
+        """Initialize segmentation model"""
+        return lambda x: self._mock_segment_objects(x)
+    
+    def _mock_detect_objects(self, image):
+        """Mock object detection (in practice, use real detector)"""
+        # Return mock detections for demonstration
+        height, width = image.shape[:2]
+        return [
+            {
+                'bbox': [width//4, height//4, width//2, height//2],
+                'label': 'cup',
+                'confidence': 0.9
+            },
+            {
+                'bbox': [width//2, height//3, 3*width//4, 2*height//3],
+                'label': 'book',
+                'confidence': 0.85
+            }
+        ]
+    
+    def _mock_segment_objects(self, image):
+        """Mock segmentation (in practice, use real segmentation model)"""
+        return np.zeros_like(image[:, :, 0])  # Placeholder
+    
+    def ground_scene(self, image: np.ndarray, query: str) -> List[SceneObject]:
+        """
+        Ground a text query to objects in the scene
+        """
+        # Convert image to tensor
+        image_tensor = self._preprocess_image(image)
+        
+        # Get object detections
+        detections = self.object_detector(image)
+        
+        # Extract visual features for detected objects
+        object_features = self._extract_object_features(image_tensor, detections)
+        
+        # Process text query
+        text_tensor = self._encode_text([query])
+        
+        # Fuse vision and language
+        fusion_result = self.fusion_model(image_tensor.unsqueeze(0), [query])
+        
+        # Ground objects to query
+        grounded_objects = []
+        for i, det in enumerate(detections):
+            # Calculate grounding score based on fusion
+            grounding_score = self._calculate_grounding_score(
+                object_features[i], 
+                fusion_result['fused_features'][0]
+            )
+            
+            scene_obj = SceneObject(
+                id=f"obj_{i}",
+                name=det['label'],
+                bbox=det['bbox'],
+                confidence=det['confidence'],
+                vision_features=object_features[i],
+                linguistic_description=query,
+                grounding_score=grounding_score
+            )
+            grounded_objects.append(scene_obj)
+        
+        # Sort by grounding score
+        grounded_objects.sort(key=lambda x: x.grounding_score, reverse=True)
+        
+        return grounded_objects
+    
+    def _preprocess_image(self, image):
+        """Preprocess image for model input"""
+        # Convert to RGB if needed
+        if len(image.shape) == 3 and image.shape[2] == 3:
+            image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+        else:
+            image_rgb = image
+            
+        # Normalize and convert to tensor
+        image_normalized = image_rgb.astype(np.float32) / 255.0
+        image_tensor = torch.from_numpy(image_normalized).permute(2, 0, 1).unsqueeze(0)
+        
+        return image_tensor
+    
+    def _encode_text(self, texts: List[str]):
+        """Encode text using CLIP tokenizer"""
+        inputs = self.fusion_model.clip_processor(
+            text=texts, 
+            return_tensors="pt", 
+            padding=True, 
+            truncation=True
+        )
+        return inputs['input_ids']
+    
+    def _extract_object_features(self, image_tensor, detections):
+        """Extract features for detected objects"""
+        # This is a simplified approach - in practice, you'd use ROI feature extraction
+        object_features = []
+        
+        for det in detections:
+            x1, y1, x2, y2 = det['bbox']
+            cropped_tensor = image_tensor[0, :, y1:y2, x1:x2]
+            # Resize to standard size for processing
+            cropped_resized = F.interpolate(
+                cropped_tensor.unsqueeze(0), 
+                size=(224, 224), 
+                mode='bilinear'
+            )
+            # Get features using vision backbone
+            features = self.fusion_model.clip_model.get_image_features(
+                F.interpolate(cropped_resized, size=(224, 224), mode='bilinear')
+            )
+            object_features.append(features)
+        
+        return object_features
+    
+    def _calculate_grounding_score(self, obj_features, query_features):
+        """Calculate how well an object matches the query"""
+        # Simple cosine similarity
+        similarity = F.cosine_similarity(obj_features, query_features.unsqueeze(0))
+        return similarity.item()
+
+# Example usage
+def example_scene_grounding():
+    fusion_model = VisionLanguageFusion()
+    scene_understanding = GroundedSceneUnderstanding(fusion_model)
+    
+    # Mock image (in practice, load real image)
+    mock_image = np.random.randint(0, 255, (480, 640, 3), dtype=np.uint8)
+    
+    # Example queries
+    queries = [
+        "the red cup on the table",
+        "the book next to the computer",
+        "the blue bottle"
+    ]
+    
+    for query in queries:
+        print(f"\nQuery: {query}")
+        grounded_objects = scene_understanding.ground_scene(mock_image, query)
+        
+        for obj in grounded_objects[:3]:  # Top 3 matches
+            print(f"  Object: {obj.name}, Score: {obj.grounding_score:.3f}, BBox: {obj.bbox}")
+```
+
+## Multimodal Attention Mechanisms
+
+### Cross-Modal Attention
+
+Cross-modal attention enables the system to focus on relevant visual regions based on textual queries and vice versa:
+
+```python
+class CrossModalAttention(nn.Module):
+    """Cross-modal attention for vision-language fusion"""
+    
+    def __init__(self, d_model=512, num_heads=8, dropout=0.1):
+        super().__init__()
+        assert d_model % num_heads == 0
+        
+        self.d_model = d_model
+        self.d_k = d_model // num_heads
+        self.num_heads = num_heads
+        
+        # Linear projections for Q, K, V for both modalities
+        self.vision_linear = nn.Linear(d_model, d_model)
+        self.text_linear = nn.Linear(d_model, d_model)
+        self.output_linear = nn.Linear(d_model, d_model)
+        
+        self.dropout = nn.Dropout(dropout)
+        
+    def forward(self, vision_features, text_features, mask=None):
+        """
+        vision_features: [B, seq_v, d_model] 
+        text_features: [B, seq_t, d_model]
+        mask: Optional attention mask
+        """
+        batch_size = vision_features.size(0)
+        
+        # Project features
+        vision_proj = self.vision_linear(vision_features).view(
+            batch_size, -1, self.num_heads, self.d_k
+        ).transpose(1, 2)  # [B, num_heads, seq_v, d_k]
+        
+        text_proj = self.text_linear(text_features).view(
+            batch_size, -1, self.num_heads, self.d_k
+        ).transpose(1, 2)  # [B, num_heads, seq_t, d_k]
+        
+        # Compute attention scores
+        scores = torch.matmul(vision_proj, text_proj.transpose(-2, -1))  # [B, num_heads, seq_v, seq_t]
+        scores = scores / np.sqrt(self.d_k)
+        
+        if mask is not None:
+            scores = scores.masked_fill(mask == 0, -1e9)
+        
+        # Apply softmax and dropout
+        attention_weights = F.softmax(scores, dim=-1)
+        attention_weights = self.dropout(attention_weights)
+        
+        # Apply attention to text features
+        output = torch.matmul(attention_weights, text_proj)  # [B, num_heads, seq_v, d_k]
+        
+        # Reshape back to [B, seq_v, d_model]
+        output = output.transpose(1, 2).contiguous().view(batch_size, -1, self.d_model)
+        
+        # Final linear projection
+        output = self.output_linear(output)
+        
+        return output, attention_weights
+
+class MultimodalTransformer(nn.Module):
+    """Transformer architecture for multimodal vision-language processing"""
+    
+    def __init__(self, d_model=512, nhead=8, num_layers=6, dim_feedforward=2048):
+        super().__init__()
+        
+        self.cross_modal_attention = CrossModalAttention(d_model, nhead)
+        
+        # Self-attention layers for each modality
+        self.vision_self_attn = nn.MultiheadAttention(d_model, nhead, batch_first=True)
+        self.text_self_attn = nn.MultiheadAttention(d_model, nhead, batch_first=True)
+        
+        # Feedforward networks
+        self.vision_ffn = nn.Sequential(
+            nn.Linear(d_model, dim_feedforward),
+            nn.ReLU(),
+            nn.Dropout(0.1),
+            nn.Linear(dim_feedforward, d_model),
+            nn.Dropout(0.1)
+        )
+        
+        self.text_ffn = nn.Sequential(
+            nn.Linear(d_model, dim_feedforward),
+            nn.ReLU(),
+            nn.Dropout(0.1),
+            nn.Linear(dim_feedforward, d_model),
+            nn.Dropout(0.1)
+        )
+        
+        # Layer normalization
+        self.vision_norm1 = nn.LayerNorm(d_model)
+        self.vision_norm2 = nn.LayerNorm(d_model)
+        self.text_norm1 = nn.LayerNorm(d_model)
+        self.text_norm2 = nn.LayerNorm(d_model)
+        
+        self.dropout = nn.Dropout(0.1)
+        
+    def forward(self, vision_features, text_features):
+        """
+        Process vision and text features with cross-modal interaction
+        """
+        # Self-attention within each modality
+        vision_self, _ = self.vision_self_attn(vision_features, vision_features, vision_features)
+        vision_features = self.vision_norm1(vision_features + self.dropout(vision_self))
+        
+        text_self, _ = self.text_self_attn(text_features, text_features, text_features)
+        text_features = self.text_norm1(text_features + self.dropout(text_self))
+        
+        # Cross-modal attention
+        vision_fused, attn_weights = self.cross_modal_attention(vision_features, text_features)
+        fusion_output = self.vision_norm2(vision_features + self.dropout(vision_fused))
+        
+        # Feedforward networks
+        vision_ffn = self.vision_ffn(fusion_output)
+        vision_output = self.vision_norm2(fusion_output + self.dropout(vision_ffn))
+        
+        text_ffn = self.text_ffn(text_features)
+        text_output = self.text_norm2(text_features + self.dropout(text_ffn))
+        
+        return {
+            'vision_output': vision_output,
+            'text_output': text_output,
+            'attention_weights': attn_weights,
+            'fused_features': torch.cat([vision_output, text_output], dim=-1)
+        }
+```
+
+## Spatial Reasoning and Grounding
+
+### Spatial Relation Understanding
+
+```python
+class SpatialRelationFusion(nn.Module):
+    """Models spatial relationships between objects using vision-language fusion"""
+    
+    def __init__(self, feature_dim=512):
+        super().__init__()
+        
+        # Spatial feature extractor
+        self.spatial_encoder = nn.Sequential(
+            nn.Linear(4, 64),  # bbox coordinates
+            nn.ReLU(),
+            nn.Linear(64, feature_dim),
+            nn.LayerNorm(feature_dim)
+        )
+        
+        # Cross-modal spatial attention
+        self.spatial_attention = CrossModalAttention(feature_dim)
+        
+        # Spatial relation classifier
+        self.relation_classifier = nn.Sequential(
+            nn.Linear(feature_dim * 3, feature_dim),  # combined features
+            nn.ReLU(),
+            nn.Dropout(0.2),
+            nn.Linear(feature_dim, 5),  # 5 common spatial relations
+            nn.Softmax(dim=-1)
+        )
+        
+        # Relation vocabulary
+        self.relation_types = ['left_of', 'right_of', 'above', 'below', 'next_to']
+        
+    def forward(self, objects: List[SceneObject], query: str):
+        """
+        Determine spatial relationships between objects based on query
+        """
+        if len(objects) < 2:
+            return {}
+        
+        # Extract spatial features
+        spatial_features = []
+        for obj in objects:
+            # bbox to spatial features
+            bbox_tensor = torch.tensor(obj.bbox, dtype=torch.float32)
+            spatial_feat = self.spatial_encoder(bbox_tensor.unsqueeze(0))
+            spatial_features.append(spatial_feat)
+        
+        spatial_features = torch.cat(spatial_features, dim=0)  # [num_objects, feature_dim]
+        
+        # Get text features
+        text_features = self._encode_query(query)  # [1, feature_dim]
+        
+        # Cross-attention between spatial and text features
+        attended_spatial, attn_weights = self.spatial_attention(
+            spatial_features.unsqueeze(0), text_features.unsqueeze(0)
+        )
+        
+        # Compute pairwise spatial relations
+        relations = {}
+        for i in range(len(objects)):
+            for j in range(len(objects)):
+                if i != j:
+                    # Combine features for relation classification
+                    combined_features = torch.cat([
+                        attended_spatial[0, i, :],  # Subject
+                        attended_spatial[0, j, :],  # Object
+                        text_features  # Context
+                    ], dim=-1)
+                    
+                    # Classify relation
+                    relation_probs = self.relation_classifier(combined_features)
+                    best_relation_idx = torch.argmax(relation_probs).item()
+                    relation_type = self.relation_types[best_relation_idx]
+                    confidence = relation_probs[best_relation_idx].item()
+                    
+                    if confidence > 0.5:  # Confidence threshold
+                        pair_key = f"{objects[i].id}_{objects[j].id}"
+                        relations[pair_key] = {
+                            'subject': objects[i].name,
+                            'object': objects[j].name,
+                            'relation': relation_type,
+                            'confidence': confidence
+                        }
+        
+        return relations
+    
+    def _encode_query(self, query: str):
+        """Encode text query using vision-language model"""
+        # In practice, this would use the full fusion model
+        # Here we use a simple embedding approach
+        import hashlib
+        # Create deterministic embedding based on query hash
+        query_hash = int(hashlib.md5(query.encode()).hexdigest(), 16)
+        embedding = torch.rand(512) * 2 - 1  # Random embedding with seed
+        return embedding
+
+class SpatialGroundingSystem:
+    """System for grounding spatial language to visual scene"""
+    
+    def __init__(self):
+        self.spatial_fusion = SpatialRelationFusion()
+        self.scene_understanding = GroundedSceneUnderstanding(VisionLanguageFusion())
+        
+    def ground_spatial_query(self, image: np.ndarray, query: str) -> Dict:
+        """
+        Ground a spatial query to the visual scene
+        e.g., "the cup to the left of the book"
+        """
+        # First, ground all objects in the scene
+        all_objects = self.scene_understanding.ground_scene(image, query)
+        
+        # Analyze query for spatial relations
+        spatial_info = self._analyze_spatial_query(query)
+        
+        # Compute spatial relationships
+        relations = self.spatial_fusion(all_objects, query)
+        
+        # Find target object based on spatial constraints
+        target_object = self._find_target_object(
+            all_objects, relations, spatial_info
+        )
+        
+        result = {
+            'target_object': target_object,
+            'all_objects': all_objects,
+            'spatial_relations': relations,
+            'query_analysis': spatial_info
+        }
+        
+        return result
+    
+    def _analyze_spatial_query(self, query: str) -> Dict:
+        """Analyze query for spatial information"""
+        # Simple pattern matching for spatial relations
+        import re
+        
+        patterns = {
+            r'\b(to the left of|left of)\b': 'left_of',
+            r'\b(to the right of|right of)\b': 'right_of',
+            r'\b(above|on top of)\b': 'above',
+            r'\b(below|under|beneath)\b': 'below',
+            r'\b(next to|beside|by)\b': 'next_to',
+            r'\b(in front of|in front)\b': 'in_front_of',
+            r'\b(behind|in back of)\b': 'behind'
+        }
+        
+        relations = []
+        reference_objects = []
+        
+        for pattern, relation_type in patterns.items():
+            if re.search(pattern, query, re.IGNORECASE):
+                relations.append(relation_type)
+                # Extract reference object (simplified)
+                match = re.search(rf'{pattern}\s+(\w+)', query, re.IGNORECASE)
+                if match:
+                    reference_objects.append(match.group(2))
+        
+        query_parts = query.lower().split()
+        target_objects = [word for word in query_parts 
+                         if word in ['cup', 'book', 'bottle', 'phone', 'computer']]
+        
+        return {
+            'spatial_relations': relations,
+            'reference_objects': reference_objects,
+            'target_objects': target_objects,
+            'full_query': query
+        }
+    
+    def _find_target_object(self, objects: List[SceneObject], 
+                           relations: Dict, query_info: Dict) -> SceneObject:
+        """Find the target object based on spatial constraints"""
+        if not relations:
+            return objects[0] if objects else None
+        
+        # Find candidate objects matching target type
+        target_type = query_info['target_objects'][0] if query_info['target_objects'] else None
+        candidates = [obj for obj in objects if obj.name == target_type] if target_type else objects
+        
+        # Apply spatial constraints
+        for rel_key, rel_info in relations.items():
+            if rel_info['relation'] in query_info['spatial_relations']:
+                # Find objects that satisfy the spatial constraint
+                for candidate in candidates:
+                    if candidate.name == rel_info['subject']:
+                        return candidate
+        
+        return candidates[0] if candidates else None
+```
+
+## Object Manipulation Grounding
+
+### Manipulation-Relevant Grounding
+
+```python
+class ManipulationGrounding(nn.Module):
+    """Grounds manipulation-related language to object affordances"""
+    
+    def __init__(self, feature_dim=512):
+        super().__init__()
+        
+        # Affordance prediction network
+        self.affordance_predictor = nn.Sequential(
+            nn.Linear(feature_dim * 2, feature_dim),  # [object_features, action_features]
+            nn.ReLU(),
+            nn.Dropout(0.2),
+            nn.Linear(feature_dim, 6),  # Common affordances: grasp, push, pull, lift, pour, place
+            nn.Sigmoid()
+        )
+        
+        # Action-object compatibility network  
+        self.action_compatibility = nn.Sequential(
+            nn.Linear(feature_dim * 2, feature_dim),
+            nn.ReLU(),
+            nn.Dropout(0.1),
+            nn.Linear(feature_dim, 1),
+            nn.Sigmoid()
+        )
+        
+        self.affordance_types = ['grasp', 'push', 'pull', 'lift', 'pour', 'place']
+        
+    def forward(self, object_features: torch.Tensor, action_description: str):
+        """
+        Predict affordances and compatibility for manipulation
+        """
+        # Encode action description (simplified)
+        action_features = self._encode_action(action_description)
+        
+        # Predict affordances
+        affordance_inputs = torch.cat([
+            object_features,
+            action_features.expand(object_features.size(0), -1)
+        ], dim=-1)
+        
+        affordance_scores = self.affordance_predictor(affordance_inputs)
+        
+        # Predict action-object compatibility
+        compatibility_score = self.action_compatibility(
+            torch.cat([object_features, action_features], dim=-1)
+        )
+        
+        return {
+            'affordance_scores': affordance_scores,
+            'compatibility_score': compatibility_score,
+            'predicted_affordances': [
+                affordance_type for i, affordance_type in enumerate(self.affordance_types)
+                if affordance_scores[0, i] > 0.5  # Threshold
+            ]
+        }
+    
+    def _encode_action(self, action: str):
+        """Encode action description"""
+        import hashlib
+        # Create embedding based on action hash
+        action_hash = int(hashlib.md5(action.encode()).hexdigest(), 16)
+        embedding = torch.rand(512) * 2 - 1  # Random embedding with seed
+        return embedding
+
+class ManipulationFusionSystem:
+    """System for fusing vision-language for manipulation tasks"""
+    
+    def __init__(self):
+        self.fusion_model = VisionLanguageFusion()
+        self.spatial_system = SpatialGroundingSystem()
+        self.manipulation_grounding = ManipulationGrounding()
+        
+    def plan_manipulation(self, image: np.ndarray, instruction: str) -> Dict:
+        """
+        Plan manipulation based on vision-language fusion
+        """
+        # 1. Ground spatial elements
+        spatial_result = self.spatial_system.ground_spatial_query(image, instruction)
+        
+        # 2. Determine manipulation affordances
+        target_object = spatial_result['target_object']
+        if target_object:
+            affordance_result = self.manipulation_grounding(
+                target_object.vision_features,
+                instruction
+            )
+        else:
+            affordance_result = {'predicted_affordances': [], 'compatibility_score': 0.0}
+        
+        # 3. Combine results for action planning
+        result = {
+            'target_object': target_object,
+            'spatial_grounding': spatial_result,
+            'manipulation_affordances': affordance_result,
+            'feasibility': self._assess_feasibility(spatial_result, affordance_result),
+            'action_sequence': self._generate_action_sequence(instruction, target_object, affordance_result)
+        }
+        
+        return result
+    
+    def _assess_feasibility(self, spatial_result: Dict, affordance_result: Dict) -> float:
+        """Assess feasibility of manipulation based on grounding quality"""
+        spatial_confidence = spatial_result.get('target_object', {}).get('grounding_score', 0.0)
+        affordance_compatibility = affordance_result.get('compatibility_score', 0.0)
+        
+        # Combine confidence scores
+        feasibility = 0.6 * spatial_confidence + 0.4 * affordance_compatibility
+        return float(feasibility)
+    
+    def _generate_action_sequence(self, instruction: str, target_object: SceneObject, 
+                                 affordance_result: Dict) -> List[Dict]:
+        """Generate action sequence based on instruction and affordances"""
+        actions = []
+        
+        # Determine action type from instruction
+        if any(word in instruction.lower() for word in ['pick', 'grasp', 'take', 'lift']):
+            action_type = 'grasp'
+        elif any(word in instruction.lower() for word in ['place', 'put', 'set', 'drop']):
+            action_type = 'place'
+        elif any(word in instruction.lower() for word in ['move', 'push', 'pull']):
+            action_type = 'move'
+        else:
+            action_type = 'approach'
+        
+        # Generate action sequence
+        if action_type in affordance_result.get('predicted_affordances', []):
+            actions.extend([
+                {
+                    'action': 'approach_object',
+                    'object_id': target_object.id if target_object else None,
+                    'description': f'Approach the target object'
+                },
+                {
+                    'action': action_type,
+                    'object_id': target_object.id if target_object else None,
+                    'description': f'Perform {action_type} action on object'
+                }
+            ])
+        else:
+            # Fallback: just approach
+            actions.append({
+                'action': 'approach_object',
+                'object_id': target_object.id if target_object else None,
+                'description': f'Approach the object (action not suitable for this object)'
+            })
+        
+        return actions
+```
+
+## Real-time Vision-Language Processing
+
+### Efficient Processing Pipeline
+
+```python
+import asyncio
+import threading
+from queue import Queue
+import time
+
+class RealTimeVLProcessor:
+    """Real-time vision-language processing for humanoid robots"""
+    
+    def __init__(self):
+        self.fusion_system = ManipulationFusionSystem()
+        self.frame_queue = Queue(maxsize=10)  # Limit queue size
+        self.result_queue = Queue(maxsize=10)
+        
+        # Processing flags
+        self.is_processing = False
+        self.processing_thread = None
+        
+    def start_processing(self):
+        """Start real-time processing"""
+        self.is_processing = True
+        self.processing_thread = threading.Thread(target=self._processing_loop)
+        self.processing_thread.daemon = True
+        self.processing_thread.start()
+        
+    def stop_processing(self):
+        """Stop real-time processing"""
+        self.is_processing = False
+        if self.processing_thread:
+            self.processing_thread.join(timeout=1.0)
+    
+    def submit_frame(self, frame: np.ndarray, instruction: str):
+        """Submit frame for processing"""
+        try:
+            self.frame_queue.put((frame, instruction), timeout=0.1)
+        except:
+            # Queue full, drop frame (oldest)
+            try:
+                self.frame_queue.get_nowait()
+                self.frame_queue.put((frame, instruction), timeout=0.1)
+            except:
+                pass  # Still full, drop this frame
+    
+    def get_result(self):
+        """Get processing result"""
+        try:
+            return self.result_queue.get_nowait()
+        except:
+            return None
+    
+    def _processing_loop(self):
+        """Main processing loop"""
+        while self.is_processing:
+            try:
+                # Get frame from queue
+                frame, instruction = self.frame_queue.get(timeout=0.1)
+                
+                # Process with vision-language fusion
+                start_time = time.time()
+                result = self.fusion_system.plan_manipulation(frame, instruction)
+                processing_time = time.time() - start_time
+                
+                # Add timing information
+                result['processing_time'] = processing_time
+                result['timestamp'] = time.time()
+                
+                # Put result in queue
+                try:
+                    self.result_queue.put(result, timeout=0.1)
+                except:
+                    # Result queue full, drop result
+                    pass
+                    
+            except:
+                # Timeout or error, continue loop
+                continue
+    
+    def get_system_status(self) -> Dict:
+        """Get system status and performance metrics"""
+        return {
+            'frame_queue_size': self.frame_queue.qsize(),
+            'result_queue_size': self.result_queue.qsize(),
+            'is_processing': self.is_processing
+        }
+
+# Example usage
+def example_real_time_processing():
+    processor = RealTimeVLProcessor()
+    processor.start_processing()
+    
+    # Simulate real-time data
+    for i in range(10):
+        # Simulate camera frame
+        mock_frame = np.random.randint(0, 255, (480, 640, 3), dtype=np.uint8)
+        instruction = f"Pick up the object" if i % 2 == 0 else "Move the cup"
+        
+        processor.submit_frame(mock_frame, instruction)
+        
+        # Check for results
+        result = processor.get_result()
+        if result:
+            print(f"Processing result: {result.get('action_sequence', [])}")
+        
+        time.sleep(0.5)  # Simulate real-time constraints
+    
+    processor.stop_processing()
+    print("Real-time processing completed")
+
+class AdaptiveVLSystem:
+    """Adaptive vision-language system that adjusts to processing constraints"""
+    
+    def __init__(self):
+        self.vl_processor = RealTimeVLProcessor()
+        self.performance_history = []
+        self.adaptation_threshold = 0.1  # 100ms threshold
+        
+    def adapt_to_constraints(self, target_fps: int, max_processing_time: float):
+        """Adapt processing to meet performance constraints"""
+        # Calculate target processing interval
+        target_interval = 1.0 / target_fps
+        
+        # Adjust processing based on performance
+        avg_processing_time = self._get_average_processing_time()
+        
+        if avg_processing_time > max_processing_time:
+            # Reduce processing complexity
+            print("Reducing processing complexity to meet timing constraints")
+            self._reduce_complexity()
+        elif avg_processing_time < max_processing_time * 0.7:
+            # Can increase complexity if needed
+            print("Processing time allows for more complex processing")
+    
+    def _get_average_processing_time(self) -> float:
+        """Get average processing time from history"""
+        if not self.performance_history:
+            return 0.0
+        return sum(self.performance_history) / len(self.performance_history)
+    
+    def _reduce_complexity(self):
+        """Reduce processing complexity"""
+        # This would involve:
+        # - Lower resolution processing
+        # - Fewer attention heads
+        # - Simplified models
+        # - Cached computations
+        pass
+```
+
+## Integration with Robotic Control
+
+### Control Interface
+
+```python
+class VLControlInterface:
+    """Interface between vision-language fusion and robotic control"""
+    
+    def __init__(self, robot_interface):
+        self.robot_interface = robot_interface
+        self.vl_processor = ManipulationFusionSystem()
+    
+    def execute_vl_instruction(self, image: np.ndarray, instruction: str) -> bool:
+        """
+        Execute an instruction using vision-language fusion
+        """
+        try:
+            # Process vision-language information
+            result = self.vl_processor.plan_manipulation(image, instruction)
+            
+            # Check feasibility
+            if result['feasibility'] < 0.5:
+                print(f"Instruction not feasible (confidence: {result['feasibility']:.2f})")
+                return False
+            
+            # Execute action sequence
+            success = self._execute_action_sequence(result['action_sequence'], image)
+            
+            return success
+            
+        except Exception as e:
+            print(f"Error executing VL instruction: {e}")
+            return False
+    
+    def _execute_action_sequence(self, actions: List[Dict], image: np.ndarray) -> bool:
+        """Execute sequence of actions on the robot"""
+        for action in actions:
+            print(f"Executing: {action['description']}")
+            
+            if action['action'] == 'approach_object':
+                # Get object location from image
+                object_bbox = self._find_object_in_image(image, action['object_id'])
+                if object_bbox:
+                    success = self.robot_interface.move_to_location(self._bbox_to_coords(object_bbox))
+                else:
+                    success = False
+                    
+            elif action['action'] == 'grasp':
+                success = self.robot_interface.grasp_object()
+                
+            elif action['action'] == 'place':
+                success = self.robot_interface.place_object()
+                
+            else:
+                success = False
+            
+            if not success:
+                print(f"Failed to execute action: {action['description']}")
+                return False
+        
+        return True
+    
+    def _find_object_in_image(self, image: np.ndarray, object_id: str) -> Tuple:
+        """Find object in image (simulated)"""
+        # In practice, this would use the scene understanding system
+        # Return mock bounding box
+        height, width = image.shape[:2]
+        return (width//3, height//3, 2*width//3, 2*height//3)
+    
+    def _bbox_to_coords(self, bbox: Tuple) -> Tuple[float, float, float]:
+        """Convert bounding box to 3D coordinates"""
+        x1, y1, x2, y2 = bbox
+        # Simplified: convert 2D image coordinates to 3D robot coordinates
+        # In practice, this would use depth information and camera calibration
+        return ((x1 + x2) / 2, (y1 + y2) / 2, 0.0)  # x, y, z coordinates
+```
+
+## Hands-On Exercise
+
+Create a complete Vision-Language fusion system that:
+
+1. Implements multimodal embeddings combining visual and textual information
+2. Develops object grounding capabilities that link language descriptions to visual objects
+3. Creates spatial reasoning modules that understand relationships between objects
+4. Builds manipulation affordance prediction that determines how objects can be interacted with
+5. Implements real-time processing capabilities for continuous vision-language interaction
+6. Integrates the fusion system with robotic control to execute language-guided manipulation tasks
+
+Test the system with various scenarios such as "Pick up the red cup to the left of the book" or "Move the small box from the table to the shelf", evaluating both the accuracy of visual grounding and the success of physical execution.

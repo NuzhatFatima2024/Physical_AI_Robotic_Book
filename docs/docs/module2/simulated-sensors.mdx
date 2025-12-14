@@ -1,0 +1,518 @@
+---
+sidebar_position: 4
+---
+
+# Simulated Sensors
+
+## Introduction to Sensor Simulation
+
+Sensor simulation is a critical component of effective humanoid robotics development in simulation environments. Accurate sensor simulation enables:
+- Safe testing of perception algorithms
+- Development of robust sensor fusion techniques
+- Training of AI models with synthetic data
+- Validation of sensor-based controllers
+- Testing under various environmental conditions
+
+For humanoid robots, which typically use multiple heterogeneous sensors, accurate simulation becomes even more important.
+
+## Types of Sensors for Humanoid Robots
+
+### Vision Sensors
+Vision sensors are essential for humanoid robots:
+
+#### RGB Cameras
+```xml
+<sensor name="head_camera" type="camera">
+  <always_on>true</always_on>
+  <update_rate>30</update_rate>
+  <camera name="head_camera">
+    <horizontal_fov>1.3962634</horizontal_fov> <!-- 80 degrees -->
+    <image>
+      <width>640</width>
+      <height>480</height>
+      <format>R8G8B8</format>
+    </image>
+    <clip>
+      <near>0.1</near>
+      <far>10</far>
+    </clip>
+    <noise>
+      <type>gaussian</type>
+      <mean>0.0</mean>
+      <stddev>0.007</stddev>
+    </noise>
+  </camera>
+  <visualize>true</visualize>
+  <topic>camera/image_raw</topic>
+</sensor>
+```
+
+#### Depth Cameras
+```xml
+<sensor name="depth_camera" type="depth">
+  <always_on>true</always_on>
+  <update_rate>30</update_rate>
+  <camera name="depth_camera">
+    <horizontal_fov>1.047</horizontal_fov> <!-- 60 degrees -->
+    <image>
+      <width>320</width>
+      <height>240</height>
+    </image>
+    <clip>
+      <near>0.1</near>
+      <far>5</far>
+    </clip>
+  </camera>
+  <visualize>true</visualize>
+  <topic>depth_camera/depth/image_raw</topic>
+</sensor>
+```
+
+### Inertial Measurement Units (IMUs)
+
+IMUs are critical for balance and orientation:
+
+```xml
+<sensor name="imu_sensor" type="imu">
+  <always_on>true</always_on>
+  <update_rate>100</update_rate>
+  <imu>
+    <angular_velocity>
+      <x>
+        <noise type="gaussian">
+          <mean>0.0</mean>
+          <stddev>0.0017</stddev> <!-- ~0.1 deg/s -->
+        </noise>
+      </x>
+      <y>
+        <noise type="gaussian">
+          <mean>0.0</mean>
+          <stddev>0.0017</stddev>
+        </noise>
+      </y>
+      <z>
+        <noise type="gaussian">
+          <mean>0.0</mean>
+          <stddev>0.0017</stddev>
+        </noise>
+      </z>
+    </angular_velocity>
+    <linear_acceleration>
+      <x>
+        <noise type="gaussian">
+          <mean>0.0</mean>
+          <stddev>0.017</stddev> <!-- ~0.01g -->
+        </noise>
+      </x>
+      <y>
+        <noise type="gaussian">
+          <mean>0.0</mean>
+          <stddev>0.017</stddev>
+        </noise>
+      </y>
+      <z>
+        <noise type="gaussian">
+          <mean>0.0</mean>
+          <stddev>0.017</stddev>
+        </noise>
+      </z>
+    </linear_acceleration>
+  </imu>
+  <topic>imu/data</topic>
+</sensor>
+```
+
+### Force/Torque Sensors
+
+For detecting contact and manipulation:
+
+```xml
+<sensor name="force_torque_sensor" type="force_torque">
+  <always_on>true</always_on>
+  <update_rate>100</update_rate>
+  <force_torque>
+    <frame>child</frame>
+    <measure_direction>child_to_parent</measure_direction>
+  </force_torque>
+  <topic>ft_sensor/wrench</topic>
+</sensor>
+```
+
+### LiDAR Sensors
+
+For navigation and obstacle detection:
+
+```xml
+<sensor name="lidar_2d" type="ray"> <!-- 2D LiDAR -->
+  <ray>
+    <scan>
+      <horizontal>
+        <samples>720</samples>
+        <resolution>1</resolution>
+        <min_angle>-1.57</min_angle> <!-- -90 degrees -->
+        <max_angle>1.57</max_angle>   <!-- 90 degrees -->
+      </horizontal>
+    </scan>
+    <range>
+      <min>0.1</min>
+      <max>10.0</max>
+      <resolution>0.01</resolution>
+    </range>
+  </ray>
+  <plugin name="lidar_2d_controller" filename="libgazebo_ros_ray_sensor.so">
+    <ros>
+      <namespace>/humanoid</namespace>
+      <remapping>~/out:=scan</remapping>
+    </ros>
+    <output_type>sensor_msgs/LaserScan</output_type>
+    <frame_name>lidar_frame</frame_name>
+  </plugin>
+</sensor>
+
+<sensor name="lidar_3d" type="gpu_ray"> <!-- 3D LiDAR -->
+  <visualize>false</visualize>
+  <update_rate>10</update_rate>
+  <ray>
+    <scan>
+      <horizontal>
+        <samples>640</samples>
+        <resolution>1</resolution>
+        <min_angle>-3.14</min_angle>
+        <max_angle>3.14</max_angle>
+      </horizontal>
+      <vertical>
+        <samples>64</samples>
+        <resolution>1</resolution>
+        <min_angle>-0.26</min_angle> <!-- -15 degrees -->
+        <max_angle>0.26</max_angle>   <!-- 15 degrees -->
+      </vertical>
+    </scan>
+    <range>
+      <min>0.1</min>
+      <max>50.0</max>
+      <resolution>0.01</resolution>
+    </range>
+  </ray>
+</sensor>
+```
+
+## Noise Models and Realistic Physics
+
+### Adding Realistic Noise
+
+Real sensors have noise characteristics that must be simulated for realistic performance:
+
+```xml
+<sensor name="realistic_camera" type="camera">
+  <camera name="head_camera">
+    <noise>
+      <type>gaussian</type>
+      <mean>0.0</mean>
+      <stddev>0.007</stddev>
+    </noise>
+  </camera>
+  <!-- ... rest of camera config ... -->
+</sensor>
+
+<sensor name="realistic_imu" type="imu">
+  <imu>
+    <angular_velocity>
+      <x>
+        <noise type="gaussian">
+          <mean>0.0</mean>
+          <stddev>0.0017</stddev>
+          <bias_mean>0.0001</bias_mean>
+          <bias_stddev>0.00001</bias_stddev>
+        </noise>
+      </x>
+      <!-- ... -->
+    </angular_velocity>
+    <linear_acceleration>
+      <z>
+        <noise type="gaussian">
+          <mean>0.0</mean>
+          <stddev>0.017</stddev>
+          <bias_mean>0.01</bias_mean>
+          <bias_stddev>0.001</bias_stddev>
+        </noise>
+      </z>
+      <!-- ... -->
+    </linear_acceleration>
+  </imu>
+</sensor>
+```
+
+### Sensor Delay Simulation
+
+Real sensors have processing delays that should be simulated:
+
+```xml
+<sensor name="delayed_camera" type="camera">
+  <camera name="head_camera">
+    <update_rate>30</update_rate>
+  </camera>
+  <plugin name="camera_controller" filename="libgazebo_ros_camera.so">
+    <ros>
+      <namespace>/humanoid</namespace>
+    </ros>
+    <camera_name>head_camera</camera_name>
+    <frame_name>camera_frame</frame_name>
+    <poll_service>poll_srv</poll_service>
+    <image_topic_name>image_raw</image_topic_name>
+    <camera_info_topic_name>camera_info</camera_info_topic_name>
+    <!-- Simulate processing delay -->
+    <hack_baseline>0.07</hack_baseline>
+  </plugin>
+</sensor>
+```
+
+## Sensor Integration with ROS
+
+### Gazebo ROS Sensor Plugins
+
+For proper ROS integration, use the appropriate plugins:
+
+```xml
+<!-- Camera plugin -->
+<sensor name="camera" type="camera">
+  <camera name="head_camera">
+    <horizontal_fov>1.3962634</horizontal_fov>
+    <image>
+      <width>640</width>
+      <height>480</height>
+      <format>R8G8B8</format>
+    </image>
+    <clip>
+      <near>0.1</near>
+      <far>100</far>
+    </clip>
+  </camera>
+  <always_on>true</always_on>
+  <update_rate>30</update_rate>
+  <visualize>true</visualize>
+  <plugin name="camera_controller" filename="libgazebo_ros_camera.so">
+    <ros>
+      <namespace>/humanoid</namespace>
+      <remapping>image_raw:=camera/image_raw</remapping>
+      <remapping>camera_info:=camera/camera_info</remapping>
+    </ros>
+    <camera_name>head_camera</camera_name>
+    <frame_name>camera_frame</frame_name>
+    <hack_baseline>0.07</hack_baseline>
+    <distortion_k1>0.0</distortion_k1>
+    <distortion_k2>0.0</distortion_k2>
+    <distortion_k3>0.0</distortion_k3>
+    <distortion_t1>0.0</distortion_t1>
+    <distortion_t2>0.0</distortion_t2>
+  </plugin>
+</sensor>
+```
+
+### Sensor Message Configuration
+
+The sensor plugins output standard ROS message types:
+
+- **Cameras**: `sensor_msgs/Image`, `sensor_msgs/CameraInfo`
+- **IMUs**: `sensor_msgs/Imu`
+- **LiDAR**: `sensor_msgs/LaserScan`
+- **Force/Torque**: `geometry_msgs/WrenchStamped`
+- **GPS**: `sensor_msgs/NavSatFix`
+
+## Multi-Sensor Fusion
+
+Humanoid robots typically use multiple sensors that need to be fused:
+
+### Sensor Placement for Optimal Coverage
+
+```xml
+<!-- Head-mounted sensors -->
+<sensor name="head_camera" type="camera">
+  <pose>0.05 0 0.05 0 0 0</pose> <!-- X forward, Z up -->
+  <!-- camera config -->
+</sensor>
+
+<sensor name="head_imu" type="imu">
+  <pose>0.0 0 0.05 0 0 0</pose>
+  <!-- IMU config -->
+</sensor>
+
+<!-- Torso-mounted sensors -->
+<sensor name="torso_imu" type="imu">
+  <pose>0 0 0.2 0 0 0</pose>
+  <!-- IMU config -->
+</sensor>
+
+<!-- Sensor for each foot -->
+<sensor name="left_foot_ft" type="force_torque">
+  <pose>0.05 0 -0.05 0 0 0</pose>
+  <!-- FT config -->
+</sensor>
+<sensor name="right_foot_ft" type="force_torque">
+  <pose>0.05 0 -0.05 0 0 0</pose>
+  <!-- FT config -->
+</sensor>
+```
+
+### Sensor Calibration
+
+Sensors need to be calibrated to ensure accurate fusion:
+
+```xml
+<!-- In your URDF/XACRO -->
+<sensor name="head_camera" type="camera">
+  <!-- Calibrated position and orientation -->
+  <pose>0.05 0 0.05 0.01 0.02 0.03</pose>
+</sensor>
+
+<!-- Use robot_state_publisher to maintain transforms -->
+<!-- Ensure tf2 tree includes all sensor frames -->
+```
+
+## Advanced Sensor Simulations
+
+### Thermal Cameras
+
+For detecting humans or heat sources:
+
+```xml
+<sensor name="thermal_camera" type="camera">
+  <camera name="thermal_cam">
+    <horizontal_fov>0.785</horizontal_fov> <!-- 45 degrees -->
+    <image>
+      <width>320</width>
+      <height>240</height>
+      <format>L8</format> <!-- Grayscale for thermal -->
+    </image>
+    <clip>
+      <near>0.1</near>
+      <far>5</far>
+    </clip>
+  </camera>
+  <!-- Thermal-specific plugin would go here -->
+</sensor>
+```
+
+### Multi-Camera Systems
+
+For stereo vision or 360-degree perception:
+
+```xml
+<!-- Stereo camera system -->
+<sensor name="left_camera" type="camera">
+  <pose>0 -0.05 0.1 0 0 0</pose>
+  <!-- camera config -->
+</sensor>
+
+<sensor name="right_camera" type="camera">
+  <pose>0 0.05 0.1 0 0 0</pose>
+  <!-- camera config -->
+</sensor>
+```
+
+## Sensor Validation and Testing
+
+### Performance Metrics
+
+To validate your sensor simulations:
+
+1. **Accuracy**: Compare simulated vs. real-world sensor data
+2. **Timing**: Ensure update rates match real sensors
+3. **Noise Characteristics**: Match real sensor noise models
+4. **Environmental Response**: Test in various lighting/condition scenarios
+
+### Test Scenarios
+
+```python
+# ROS 2 test to validate sensor data
+import rclpy
+from rclpy.node import Node
+from sensor_msgs.msg import Image, Imu, LaserScan
+import time
+
+class SensorValidator(Node):
+    def __init__(self):
+        super().__init__('sensor_validator')
+        
+        # Subscribers for different sensor types
+        self.image_subscription = self.create_subscription(
+            Image,
+            '/humanoid/camera/image_raw',
+            self.image_callback,
+            10
+        )
+        
+        self.imu_subscription = self.create_subscription(
+            Imu,
+            '/humanoid/imu/data',
+            self.imu_callback,
+            10
+        )
+        
+        self.lidar_subscription = self.create_subscription(
+            LaserScan,
+            '/humanoid/scan',
+            self.lidar_callback,
+            10
+        )
+        
+        self.get_logger().info('Sensor validator started')
+    
+    def image_callback(self, msg):
+        # Validate image properties
+        if msg.width != 640 or msg.height != 480:
+            self.get_logger().warn(f'Unexpected image size: {msg.width}x{msg.height}')
+        else:
+            self.get_logger().debug(f'Received image: {msg.width}x{msg.height}')
+    
+    def imu_callback(self, msg):
+        # Validate IMU data ranges
+        if abs(msg.linear_acceleration.z) < 5.0:  # Should be ~9.8 for upright
+            self.get_logger().info(f'IMU Z-accel: {msg.linear_acceleration.z}')
+    
+    def lidar_callback(self, msg):
+        # Validate LiDAR ranges
+        if msg.range_max > 10.0:  # Should match sensor config
+            self.get_logger().debug(f'LiDAR range check: max={msg.range_max}')
+
+def main(args=None):
+    rclpy.init(args=args)
+    validator = SensorValidator()
+    
+    # Run for 10 seconds
+    start_time = time.time()
+    while rclpy.ok() and (time.time() - start_time) < 10.0:
+        rclpy.spin_once(validator, timeout_sec=0.1)
+    
+    validator.destroy_node()
+    rclpy.shutdown()
+
+if __name__ == '__main__':
+    main()
+```
+
+## Troubleshooting Common Sensor Issues
+
+1. **No Sensor Data**: Check topic names and sensor plugin configuration
+2. **Timing Issues**: Verify update rates match expectations
+3. **Coordinate Frame Issues**: Ensure tf2 transforms are published correctly
+4. **Performance Issues**: Reduce update rates or simplify sensor models
+5. **Noise Issues**: Adjust noise parameters to match real sensors
+
+## Sensor Simulation Best Practices
+
+1. **Match Real Hardware**: Configure simulation to match actual sensor specifications
+2. **Validate Regularly**: Compare simulation vs. real sensor data
+3. **Use Appropriate Update Rates**: Balance accuracy with performance
+4. **Consider Computational Load**: Complex sensors may impact sim performance
+5. **Document Configurations**: Keep records of sensor parameters
+
+## Hands-On Exercise
+
+Implement a complete sensor suite for your humanoid robot including:
+1. A head-mounted RGB camera with realistic noise
+2. Multiple IMUs (head, torso) with proper noise models
+3. Force/torque sensors in the feet
+4. A 2D LiDAR for navigation
+5. A launch file that starts your robot with all sensors operational
+
+Validate that all sensors are publishing data to the correct topics and that the data looks realistic. Create a simple ROS 2 node to monitor the sensor data and verify that it's updating correctly.

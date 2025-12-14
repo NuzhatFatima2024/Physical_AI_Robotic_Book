@@ -1,0 +1,388 @@
+---
+sidebar_position: 3
+---
+
+# Robot Description Systems (URDF + Xacro)
+
+## Understanding URDF
+
+Unified Robot Description Format (URDF) is an XML-based format used to describe robot models in ROS. It defines the physical and visual properties of a robot, including:
+- Kinematic structure (joints and links)
+- Visual and collision properties
+- Inertial properties
+- Sensors and actuators
+
+For humanoid robots, URDF is essential as it provides the foundation for:
+- Simulation in Gazebo
+- Robot state publishing
+- Forward and inverse kinematics
+- Collision detection
+
+## Basic URDF Structure
+
+A humanoid robot URDF consists of:
+- **Links**: Rigid bodies of the robot
+- **Joints**: Connections between links that allow motion
+- **Visual**: How the robot appears in simulation
+- **Collision**: How the robot interacts physically with the environment
+- **Inertial**: Physical properties for simulation physics
+
+## Basic Humanoid Robot URDF
+
+Here's a simplified URDF for a basic humanoid robot:
+
+```xml
+<?xml version="1.0"?>
+<robot name="simple_humanoid" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- Base link -->
+  <link name="base_link">
+    <visual>
+      <geometry>
+        <box size="0.3 0.2 0.1"/>
+      </geometry>
+      <material name="blue">
+        <color rgba="0 0 1 0.8"/>
+      </material>
+    </visual>
+    <collision>
+      <geometry>
+        <box size="0.3 0.2 0.1"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="5.0"/>
+      <inertia ixx="0.1" ixy="0.0" ixz="0.0" iyy="0.1" iyz="0.0" izz="0.1"/>
+    </inertial>
+  </link>
+
+  <!-- Head -->
+  <link name="head">
+    <visual>
+      <geometry>
+        <sphere radius="0.1"/>
+      </geometry>
+      <material name="white">
+        <color rgba="1 1 1 0.8"/>
+      </material>
+    </visual>
+    <collision>
+      <geometry>
+        <sphere radius="0.1"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="1.0"/>
+      <inertia ixx="0.004" ixy="0.0" ixz="0.0" iyy="0.004" iyz="0.0" izz="0.004"/>
+    </inertial>
+  </link>
+
+  <joint name="neck_joint" type="revolute">
+    <parent link="base_link"/>
+    <child link="head"/>
+    <origin xyz="0 0 0.15" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.5" upper="0.5" effort="100" velocity="3.0"/>
+  </joint>
+
+  <!-- Left Arm -->
+  <link name="left_upper_arm">
+    <visual>
+      <geometry>
+        <cylinder length="0.3" radius="0.05"/>
+      </geometry>
+      <material name="gray">
+        <color rgba="0.5 0.5 0.5 0.8"/>
+      </material>
+    </visual>
+    <collision>
+      <geometry>
+        <cylinder length="0.3" radius="0.05"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="0.8"/>
+      <inertia ixx="0.006" ixy="0.0" ixz="0.0" iyy="0.006" iyz="0.0" izz="0.0005"/>
+    </inertial>
+  </link>
+
+  <joint name="left_shoulder_joint" type="revolute">
+    <parent link="base_link"/>
+    <child link="left_upper_arm"/>
+    <origin xyz="0.2 0.1 0" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-1.57" upper="1.57" effort="50" velocity="2.0"/>
+  </joint>
+
+  <!-- Right Arm (similar structure) -->
+  <link name="right_upper_arm">
+    <visual>
+      <geometry>
+        <cylinder length="0.3" radius="0.05"/>
+      </geometry>
+      <material name="gray">
+        <color rgba="0.5 0.5 0.5 0.8"/>
+      </material>
+    </visual>
+    <collision>
+      <geometry>
+        <cylinder length="0.3" radius="0.05"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="0.8"/>
+      <inertia ixx="0.006" ixy="0.0" ixz="0.0" iyy="0.006" iyz="0.0" izz="0.0005"/>
+    </inertial>
+  </link>
+
+  <joint name="right_shoulder_joint" type="revolute">
+    <parent link="base_link"/>
+    <child link="right_upper_arm"/>
+    <origin xyz="0.2 -0.1 0" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-1.57" upper="1.57" effort="50" velocity="2.0"/>
+  </joint>
+
+  <!-- Left Leg -->
+  <link name="left_upper_leg">
+    <visual>
+      <geometry>
+        <cylinder length="0.4" radius="0.06"/>
+      </geometry>
+      <material name="gray">
+        <color rgba="0.5 0.5 0.5 0.8"/>
+      </material>
+    </visual>
+    <collision>
+      <geometry>
+        <cylinder length="0.4" radius="0.06"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="1.2"/>
+      <inertia ixx="0.016" ixy="0.0" ixz="0.0" iyy="0.016" iyz="0.0" izz="0.0007"/>
+    </inertial>
+  </link>
+
+  <joint name="left_hip_joint" type="revolute">
+    <parent link="base_link"/>
+    <child link="left_upper_leg"/>
+    <origin xyz="-0.1 0.08 -0.05" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-1.57" upper="1.57" effort="100" velocity="2.0"/>
+  </joint>
+
+  <!-- Right Leg -->
+  <link name="right_upper_leg">
+    <visual>
+      <geometry>
+        <cylinder length="0.4" radius="0.06"/>
+      </geometry>
+      <material name="gray">
+        <color rgba="0.5 0.5 0.5 0.8"/>
+      </material>
+    </visual>
+    <collision>
+      <geometry>
+        <cylinder length="0.4" radius="0.06"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="1.2"/>
+      <inertia ixx="0.016" ixy="0.0" ixz="0.0" iyy="0.016" iyz="0.0" izz="0.0007"/>
+    </inertial>
+  </link>
+
+  <joint name="right_hip_joint" type="revolute">
+    <parent link="base_link"/>
+    <child link="right_upper_leg"/>
+    <origin xyz="-0.1 -0.08 -0.05" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-1.57" upper="1.57" effort="100" velocity="2.0"/>
+  </joint>
+</robot>
+```
+
+## Introduction to Xacro
+
+Xacro (XML Macros) is an XML macro language that allows you to define reusable components and reduce redundancy in URDF files. It's especially useful for complex humanoid robots where you might have many repeated elements.
+
+### Xacro Advantages
+
+1. **Reusability**: Define macros for repeated elements
+2. **Constants**: Define dimensions in one place
+3. **Mathematical Expressions**: Use mathematical expressions in property values
+4. **Conditionals**: Include conditional logic in URDF generation
+
+## Xacro Example for Humanoid Robot
+
+Here's the same basic humanoid robot using Xacro:
+
+```xml
+<?xml version="1.0"?>
+<robot name="simple_humanoid_xacro" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  
+  <!-- Constants -->
+  <xacro:property name="M_PI" value="3.1415926535897931"/>
+  <xacro:property name="base_width" value="0.3"/>
+  <xacro:property name="base_depth" value="0.2"/>
+  <xacro:property name="base_height" value="0.1"/>
+  
+  <!-- Materials -->
+  <material name="blue">
+    <color rgba="0 0 1 0.8"/>
+  </material>
+  <material name="white">
+    <color rgba="1 1 1 0.8"/>
+  </material>
+  <material name="gray">
+    <color rgba="0.5 0.5 0.5 0.8"/>
+  </material>
+
+  <!-- Macro for arm links -->
+  <xacro:macro name="arm_link" params="side xyz_origin">
+    <link name="${side}_upper_arm">
+      <visual>
+        <geometry>
+          <cylinder length="0.3" radius="0.05"/>
+        </geometry>
+        <material name="gray"/>
+      </visual>
+      <collision>
+        <geometry>
+          <cylinder length="0.3" radius="0.05"/>
+        </geometry>
+      </collision>
+      <inertial>
+        <mass value="0.8"/>
+        <inertia 
+          ixx="0.006" ixy="0.0" ixz="0.0" 
+          iyy="0.006" iyz="0.0" izz="0.0005"/>
+      </inertial>
+    </link>
+
+    <joint name="${side}_shoulder_joint" type="revolute">
+      <parent link="base_link"/>
+      <child link="${side}_upper_arm"/>
+      <origin xyz="${xyz_origin}" rpy="0 0 0"/>
+      <axis xyz="1 0 0"/>
+      <limit lower="${-M_PI/2}" upper="${M_PI/2}" effort="50" velocity="2.0"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- Macro for leg links -->
+  <xacro:macro name="leg_link" params="side xyz_origin">
+    <link name="${side}_upper_leg">
+      <visual>
+        <geometry>
+          <cylinder length="0.4" radius="0.06"/>
+        </geometry>
+        <material name="gray"/>
+      </visual>
+      <collision>
+        <geometry>
+          <cylinder length="0.4" radius="0.06"/>
+        </geometry>
+      </collision>
+      <inertial>
+        <mass value="1.2"/>
+        <inertia 
+          ixx="0.016" ixy="0.0" ixz="0.0" 
+          iyy="0.016" iyz="0.0" izz="0.0007"/>
+      </inertial>
+    </link>
+
+    <joint name="${side}_hip_joint" type="revolute">
+      <parent link="base_link"/>
+      <child link="${side}_upper_leg"/>
+      <origin xyz="${xyz_origin}" rpy="0 0 0"/>
+      <axis xyz="1 0 0"/>
+      <limit lower="${-M_PI/2}" upper="${M_PI/2}" effort="100" velocity="2.0"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- Base link -->
+  <link name="base_link">
+    <visual>
+      <geometry>
+        <box size="${base_width} ${base_depth} ${base_height}"/>
+      </geometry>
+      <material name="blue"/>
+    </visual>
+    <collision>
+      <geometry>
+        <box size="${base_width} ${base_depth} ${base_height}"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="5.0"/>
+      <inertia 
+        ixx="0.1" ixy="0.0" ixz="0.0" 
+        iyy="0.1" iyz="0.0" izz="0.1"/>
+    </inertial>
+  </link>
+
+  <!-- Head -->
+  <link name="head">
+    <visual>
+      <geometry>
+        <sphere radius="0.1"/>
+      </geometry>
+      <material name="white"/>
+    </visual>
+    <collision>
+      <geometry>
+        <sphere radius="0.1"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="1.0"/>
+      <inertia 
+        ixx="0.004" ixy="0.0" ixz="0.0" 
+        iyy="0.004" iyz="0.0" izz="0.004"/>
+    </inertial>
+  </link>
+
+  <joint name="neck_joint" type="revolute">
+    <parent link="base_link"/>
+    <child link="head"/>
+    <origin xyz="0 0 ${base_height/2 + 0.1}" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.5" upper="0.5" effort="100" velocity="3.0"/>
+  </joint>
+
+  <!-- Use macros to define arms -->
+  <xacro:arm_link side="left" xyz_origin="0.2 0.1 0"/>
+  <xacro:arm_link side="right" xyz_origin="0.2 -0.1 0"/>
+
+  <!-- Use macros to define legs -->
+  <xacro:leg_link side="left" xyz_origin="-0.1 0.08 -0.05"/>
+  <xacro:leg_link side="right" xyz_origin="-0.1 -0.08 -0.05"/>
+
+</robot>
+```
+
+## Best Practices for Humanoid URDF Design
+
+1. **Kinematic Chain**: Ensure proper parent-child relationships for kinematic chains
+2. **Joint Limits**: Set realistic joint limits based on physical constraints
+3. **Inertial Properties**: Accurate inertial properties are critical for simulation stability
+4. **Collision Models**: Simplified collision geometries can improve simulation performance
+5. **Sensible Frame Naming**: Use consistent and descriptive names for links and joints
+6. **Mass Distribution**: Properly distribute mass across links to match the real robot
+
+## Tools for URDF Development
+
+- **RViz**: Visualize your URDF model
+- **Robot State Publisher**: Publish joint states to visualize the robot in RViz
+- **URDF Checkers**: Validate your URDF for syntax errors
+- **Forward Kinematics**: Test the kinematic model
+
+## Hands-On Exercise
+
+Create a URDF file for a simple humanoid robot (at least torso, head, and two arms) using Xacro. The robot should include:
+1. Proper joint limits for each joint
+2. Reasonable inertial properties
+3. Visual and collision properties
+4. Use Xacro macros to reduce code duplication
+
+Use RViz to visualize your robot and verify that it appears correctly with proper joint relationships.

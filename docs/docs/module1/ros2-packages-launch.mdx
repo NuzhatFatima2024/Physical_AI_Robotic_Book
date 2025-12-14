@@ -1,0 +1,347 @@
+---
+sidebar_position: 4
+---
+
+# ROS 2 Packages, Launch Files & Parameters
+
+## Understanding ROS 2 Packages
+
+A ROS 2 package is the fundamental building block of a ROS 2 system. It contains:
+- Source code (C++ and/or Python)
+- Launch files
+- Configuration files
+- Message/service/action definitions
+- Dependencies and build instructions
+- Documentation
+
+For humanoid robotics projects, packages organize functionality into manageable modules such as:
+- Control packages (joint controllers, motion planners)
+- Sensor processing packages (IMU, cameras, LiDAR)
+- Simulation packages (Gazebo plugins, world files)
+- Navigation packages (path planning, obstacle avoidance)
+- AI packages (perception, decision making)
+
+## Creating ROS 2 Packages
+
+### Using the Command Line
+
+To create a new ROS 2 package:
+
+```bash
+ros2 pkg create --build-type ament_python my_humanoid_control_package
+```
+
+This creates a basic package structure with:
+```
+my_humanoid_control_package/
+├── my_humanoid_control_package/
+│   ├── __init__.py
+│   └── my_node.py
+├── test/
+├── package.xml
+├── setup.cfg
+├── setup.py
+└── README.md
+```
+
+### Package.xml Configuration
+
+The `package.xml` file describes the package and its dependencies:
+
+```xml
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>my_humanoid_control_package</name>
+  <version>0.1.0</version>
+  <description>Control package for humanoid robot</description>
+  <maintainer email="maintainer@todo.todo">Maintainer Name</maintainer>
+  <license>TODO License Declaration</license>
+
+  <depend>rclpy</depend>
+  <depend>std_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>message_runtime</depend>
+
+  <exec_depend>python3-numpy</exec_depend>
+
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
+```
+
+## Launch Files for Multi-Node Systems
+
+Launch files allow you to start multiple nodes with a single command, which is crucial for complex humanoid robots that require many coordinated nodes.
+
+### Creating a Launch File
+
+Create a `launch` directory in your package:
+
+```bash
+mkdir my_humanoid_control_package/launch
+```
+
+Example launch file for a humanoid control system:
+
+```python
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+def generate_launch_description():
+    return LaunchDescription([
+        # Declare launch arguments with defaults
+        DeclareLaunchArgument(
+            'use_sim_time',
+            default_value='false',
+            description='Use simulation clock if true'
+        ),
+        
+        # Humanoid controller node
+        Node(
+            package='my_humanoid_control_package',
+            executable='humanoid_controller',
+            name='humanoid_controller',
+            parameters=[
+                {'use_sim_time': LaunchConfiguration('use_sim_time')},
+                {'control_frequency': 100.0},
+            ],
+            output='screen'
+        ),
+        
+        # IMU processor node
+        Node(
+            package='my_humanoid_control_package',
+            executable='imu_processor',
+            name='imu_processor',
+            parameters=[
+                {'use_sim_time': LaunchConfiguration('use_sim_time')},
+                {'filter_alpha': 0.1},
+            ],
+            output='screen'
+        ),
+        
+        # Balance controller node
+        Node(
+            package='my_humanoid_control_package',
+            executable='balance_controller',
+            name='balance_controller',
+            parameters=[
+                {'use_sim_time': LaunchConfiguration('use_sim_time')},
+                {'kp': 10.0, 'ki': 0.1, 'kd': 0.5},
+            ],
+            output='screen'
+        ),
+    ])
+```
+
+### Launch File Features
+
+1. **Parameter Configuration**: Set parameters for different nodes
+2. **Conditional Execution**: Execute nodes based on conditions
+3. **Node Remapping**: Remap topic/service names
+4. **Lifecycle Management**: Control node lifecycle states
+
+## Parameters in ROS 2
+
+Parameters provide runtime configuration for nodes without requiring code recompilation. This is essential for humanoid robots that need configuration adjustments for different environments or behaviors.
+
+### Using Parameters in Nodes
+
+```python
+import rclpy
+from rclpy.node import Node
+from rclpy.parameter import Parameter
+
+class HumanoidController(Node):
+    def __init__(self):
+        super().__init__('humanoid_controller')
+        
+        # Declare parameters with default values
+        self.declare_parameter('control_frequency', 100.0)
+        self.declare_parameter('max_velocity', 1.0)
+        self.declare_parameter('use_imu_feedback', True)
+        
+        # Get parameter values
+        self.control_frequency = self.get_parameter('control_frequency').value
+        self.max_velocity = self.get_parameter('max_velocity').value
+        self.use_imu_feedback = self.get_parameter('use_imu_feedback').value
+        
+        # Create timer using parameter value
+        self.control_timer = self.create_timer(
+            1.0 / self.control_frequency, 
+            self.control_loop
+        )
+        
+        self.get_logger().info(
+            f'Controller initialized with frequency: {self.control_frequency}Hz'
+        )
+    
+    def control_loop(self):
+        """Main control loop"""
+        self.get_logger().debug('Control loop executing')
+        # Control logic here
+```
+
+### Parameter Files
+
+You can store parameters in YAML files for easy configuration:
+
+`config/humanoid_params.yaml`:
+```yaml
+humanoid_controller:
+  ros__parameters:
+    control_frequency: 100.0
+    max_velocity: 2.0
+    use_imu_feedback: true
+    kp: 10.0
+    ki: 0.1
+    kd: 0.5
+
+imu_processor:
+  ros__parameters:
+    filter_alpha: 0.1
+    calibration_offset:
+      [0.0, 0.01, -0.02]
+```
+
+### Loading Parameter Files
+
+In your launch file:
+```python
+from launch_ros.actions import Node
+from ament_index_python.packages import get_package_share_directory
+import os
+
+# Load parameter file
+params_file = os.path.join(
+    get_package_share_directory('my_humanoid_control_package'),
+    'config',
+    'humanoid_params.yaml'
+)
+
+Node(
+    package='my_humanoid_control_package',
+    executable='humanoid_controller',
+    name='humanoid_controller',
+    parameters=[params_file],
+    output='screen'
+)
+```
+
+## Robot Bring-Up Architecture
+
+A robot bring-up system coordinates the startup of all necessary nodes in the correct order with appropriate parameters.
+
+### Multi-Launch Files
+
+For complex humanoid systems, you might have multiple launch files:
+
+1. **Base System Launch**: Core control nodes
+2. **Sensor Launch**: All sensor processing nodes
+3. **Navigation Launch**: Navigation and path planning
+4. **AI Launch**: Perception and decision-making nodes
+
+### Example: Modular Launch System
+
+```python
+# bringup_launch.py
+from launch import LaunchDescription
+from launch.actions import IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from ament_index_python.packages import get_package_share_directory
+import os
+
+def generate_launch_description():
+    # Get package directories
+    controller_pkg = get_package_share_directory('humanoid_controller')
+    sensors_pkg = get_package_share_directory('humanoid_sensors')
+    navigation_pkg = get_package_share_directory('humanoid_navigation')
+    
+    return LaunchDescription([
+        # Launch controller system
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(controller_pkg, 'launch', 'controller.launch.py')
+            )
+        ),
+        
+        # Launch sensor processing
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(sensors_pkg, 'launch', 'sensors.launch.py')
+            )
+        ),
+        
+        # Launch navigation
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(navigation_pkg, 'launch', 'nav.launch.py')
+            )
+        ),
+    ])
+```
+
+## Best Practices for Multi-Node Systems
+
+1. **Modular Design**: Separate functionality into focused packages
+2. **Composable Nodes**: Design nodes to work well together
+3. **Parameter Management**: Use parameter files for easy configuration
+4. **Launch File Organization**: Structure launch files logically
+5. **Error Handling**: Implement proper error handling across nodes
+6. **Resource Management**: Manage computational resources efficiently
+7. **Safety Considerations**: Include safety mechanisms in your architecture
+
+## Working with Multiple Packages
+
+### Package Dependencies
+
+In `setup.py` for Python packages:
+```python
+setup(
+    name='my_humanoid_control_package',
+    version='0.1.0',
+    packages=find_packages(),
+    data_files=[
+        ('share/ament_index/resource_index/packages',
+            ['resource/my_humanoid_control_package']),
+        ('share/my_humanoid_control_package', ['package.xml']),
+        ('share/my_humanoid_control_package/launch', 
+            glob('launch/*.py')),
+        ('share/my_humanoid_control_package/config', 
+            glob('config/*.yaml')),
+    ],
+    install_requires=['setuptools'],
+    zip_safe=True,
+    maintainer='Your Name',
+    maintainer_email='your.email@example.com',
+    description='Control package for humanoid robot',
+    license='TODO: License declaration',
+    tests_require=['pytest'],
+    entry_points={
+        'console_scripts': [
+            'humanoid_controller = my_humanoid_control_package.humanoid_controller:main',
+            'balance_controller = my_humanoid_control_package.balance_controller:main',
+        ],
+    },
+)
+```
+
+## Hands-On Exercise
+
+Create a ROS 2 package for humanoid robot control with:
+1. A launch file that starts at least 3 different nodes
+2. A parameter configuration file with settings for control frequency and gains
+3. At least one node that uses parameters to configure its behavior
+4. Use proper package.xml configuration with all dependencies
+
+Test your launch file with different parameter configurations to see how they affect robot behavior.

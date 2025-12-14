@@ -1,0 +1,114 @@
+facebook:
+  label: Facebook
+  permalink: /facebook
+  description: Facebook tag description
+
+hello:
+  label: Hello
+  permalink: /hello
+  description: Hello tag description
+
+docusaurus:
+  label: Docusaurus
+  permalink: /docusaurus
+  description: Docusaurus tag description
+
+hola:
+  label: Hola
+  permalink: /hola
+  description: Hola tag description
+
+humanoid-robotics:
+  label: Humanoid Robotics
+  permalink: /humanoid-robotics
+  description: Articles about humanoid robotics, bipedal locomotion, and human-like robots
+
+ai:
+  label: Artificial Intelligence
+  permalink: /ai
+  description: Content about AI in robotics, machine learning, and autonomous systems
+
+ros2:
+  label: ROS 2
+  permalink: /ros2
+  description: Robot Operating System 2 tutorials, tips, and development
+
+simulation:
+  label: Simulation
+  permalink: /simulation
+  description: Robotics simulation, digital twins, and virtual testing environments
+
+nvidia-isaac:
+  label: NVIDIA Isaac
+  permalink: /nvidia-isaac
+  description: NVIDIA Isaac Platform for robotics AI and perception
+
+vla:
+  label: Vision-Language-Action
+  permalink: /vla
+  description: Vision-language-action models for natural robot interaction
+
+computer-vision:
+  label: Computer Vision
+  permalink: /computer-vision
+  description: Visual perception systems for robotics
+
+human-robot-interaction:
+  label: Human-Robot Interaction
+  permalink: /human-robot-interaction
+  description: Natural interfaces between humans and robots
+
+digital-twin:
+  label: Digital Twin
+  permalink: /digital-twin
+  description: Digital twin technologies in robotics and simulation
+
+gazebo:
+  label: Gazebo
+  permalink: /gazebo
+  description: Gazebo simulation platform for robotics
+
+unity:
+  label: Unity
+  permalink: /unity
+  description: Unity platform for robotics simulation
+
+integration:
+  label: Integration
+  permalink: /integration
+  description: System integration in robotics
+
+future-tech:
+  label: Future Tech
+  permalink: /future-tech
+  description: Emerging technologies in robotics
+
+perception:
+  label: Perception
+  permalink: /perception
+  description: Robotic perception systems
+
+robotics:
+  label: Robotics
+  permalink: /robotics
+  description: General robotics topics
+
+humanoid-control:
+  label: Humanoid Control
+  permalink: /humanoid-control
+  description: Control systems for humanoid robots
+
+middleware:
+  label: Middleware
+  permalink: /middleware
+  description: Communication middleware in robotics
+
+vision-language-action:
+  label: Vision Language Action
+  permalink: /vision-language-action
+  description: Vision-language-action models in robotics
+
+llm:
+  label: Large Language Models
+  permalink: /llm
+  description: Large language models in robotics

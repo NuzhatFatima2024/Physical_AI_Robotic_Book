@@ -1,0 +1,1090 @@
+---
+sidebar_position: 3
+---
+
+# Cognitive Planning with LLMs
+
+## Introduction to LLM-Based Cognitive Planning
+
+Cognitive planning in Vision-Language-Action (VLA) robots leverages Large Language Models (LLMs) as high-level reasoning systems that can break down complex human instructions into executable robotic tasks. Unlike traditional task planners that rely on pre-programmed rule sets, LLM-based cognitive planners can handle natural language instructions, perform analogical reasoning, and adapt to novel situations by drawing on the vast knowledge encoded in large language models.
+
+For humanoid robots, cognitive planning with LLMs is particularly valuable because:
+- Humanoid robots operate in complex, unstructured human environments
+- Tasks often require common-sense reasoning and contextual understanding
+- Instructions are naturally given in human language
+- The robots need to handle ambiguous or incomplete instructions gracefully
+
+## Architecture of LLM-Based Cognitive Planning
+
+The cognitive planning system architecture consists of several key components:
+
+```
+Human Instruction → LLM Reasoning → Task Decomposition → Action Planning → Execution
+       ↓                ↓               ↓                 ↓             ↓
+   Natural Language  High-level      Subtasks        Primitives   Robot Actions
+   Command           Reasoning       Sequence        Generation    Execution
+```
+
+### Core Components
+
+1. **Instruction Parser**: Interprets human commands and identifies intent
+2. **LLM Reasoner**: Performs high-level logical reasoning and task decomposition
+3. **Memory System**: Maintains world state and task context
+4. **Task Planner**: Breaks high-level tasks into executable primitives
+5. **Validation System**: Ensures plans are safe and feasible
+
+## LLM Integration for Task Decomposition
+
+### Task Decomposition Framework
+
+LLMs excel at breaking down complex tasks into manageable subtasks. The system uses prompting techniques to guide this decomposition:
+
+```python
+import openai
+import json
+from typing import List, Dict, Any, Optional
+import time
+
+class LLMTaskDecomposer:
+    def __init__(self, model_name="gpt-4", api_key=None):
+        self.model_name = model_name
+        if api_key:
+            openai.api_key = api_key
+        self.task_history = []
+        
+    def decompose_task(self, instruction: str, current_state: Dict[str, Any]) -> Dict:
+        """
+        Decompose a high-level instruction into a plan of subtasks using LLM
+        """
+        prompt = self._create_decomposition_prompt(instruction, current_state)
+        
+        response = openai.ChatCompletion.create(
+            model=self.model_name,
+            messages=[
+                {"role": "system", "content": self._system_prompt()},
+                {"role": "user", "content": prompt}
+            ],
+            temperature=0.3,  # Lower temperature for more consistent reasoning
+            max_tokens=1000,
+            functions=[
+                {
+                    "name": "decompose_into_plan",
+                    "description": "Decompose a task into a sequence of subtasks",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "instruction": {"type": "string", "description": "Original instruction"},
+                            "subtasks": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "id": {"type": "integer", "description": "Subtask number"},
+                                        "description": {"type": "string", "description": "Brief description"},
+                                        "action": {"type": "string", "description": "Action to perform"},
+                                        "object": {"type": "string", "description": "Object involved"},
+                                        "location": {"type": "string", "description": "Location involved"},
+                                        "parameters": {"type": "object", "description": "Additional parameters"},
+                                        "dependencies": {"type": "array", "items": {"type": "integer"}, "description": "Previous subtasks this depends on"}
+                                    },
+                                    "required": ["id", "description", "action"]
+                                }
+                            },
+                            "reasoning": {"type": "string", "description": "Explain the decomposition logic"},
+                            "estimated_duration": {"type": "number", "description": "Estimated completion time in seconds"},
+                            "success_criteria": {"type": "array", "items": {"type": "string"}, "description": "Criteria for task success"}
+                        },
+                        "required": ["subtasks", "reasoning", "estimated_duration", "success_criteria"]
+                    }
+                }
+            ],
+            function_call={"name": "decompose_into_plan"}
+        )
+        
+        # Parse the function call result
+        result = json.loads(response.choices[0].message.function_call.arguments)
+        
+        # Add to task history
+        self.task_history.append({
+            'instruction': instruction,
+            'decomposition': result,
+            'timestamp': time.time()
+        })
+        
+        return result
+    
+    def _create_decomposition_prompt(self, instruction: str, current_state: Dict[str, Any]) -> str:
+        """
+        Create a detailed prompt for task decomposition
+        """
+        prompt = f"""
+        Decompose the following instruction into executable subtasks for a humanoid robot:
+
+        INSTRUCTION: "{instruction}"
+
+        CURRENT ENVIRONMENT STATE:
+        {json.dumps(current_state, indent=2)}
+
+        REQUIREMENTS FOR DECOMPOSITION:
+        1. Break into 3-8 specific, executable subtasks
+        2. Each subtask should be a single, clear action
+        3. Include dependencies between subtasks if applicable
+        4. Specify objects, locations, and parameters where relevant
+        5. Consider the robot's capabilities and current state
+        6. Ensure the plan accounts for object detection and navigation
+
+        EXAMPLE STRUCTURE:
+        - If the instruction is "Bring me the red mug from the kitchen", the subtasks might be:
+          1. Navigate to the kitchen
+          2. Scan for the red mug
+          3. Approach the red mug
+          4. Grasp the red mug
+          5. Navigate to the user
+          6. Deliver the red mug to the user
+
+        Please provide a detailed plan with reasoning for each step.
+        """
+        
+        return prompt
+    
+    def _system_prompt(self) -> str:
+        """
+        System prompt to guide the LLM's behavior
+        """
+        return """
+        You are an expert task planner for humanoid robots. Your role is to decompose complex human instructions into 
+        detailed, executable subtasks that a humanoid robot can follow. Consider:
+        
+        1. The physical capabilities of humanoid robots (navigation, manipulation, perception)
+        2. Environmental constraints and safety considerations
+        3. Sequential dependencies between actions
+        4. Object recognition and localization requirements
+        5. Common-sense reasoning about object affordances and spatial relationships
+        6. Error recovery and fallback strategies
+        
+        Always provide detailed reasoning for your decomposition and consider potential challenges.
+        """
+
+# Example usage
+def example_task_decomposition():
+    decomposer = LLMTaskDecomposer()
+    
+    instruction = "Please clean the kitchen counter and put the dishes in the dishwasher"
+    current_state = {
+        "robot_location": "living room",
+        "robot_status": "idle",
+        "environment_map": {
+            "kitchen": {"x": 2.0, "y": 3.0},
+            "dishwasher": {"x": 2.5, "y": 3.0, "z": 0.8},
+            "counter": {"x": 2.0, "y": 3.0, "z": 0.9}
+        },
+        "detected_objects": [
+            {"name": "plate", "type": "dirty", "location": [2.0, 3.1, 0.9]},
+            {"name": "cup", "type": "dirty", "location": [2.1, 3.0, 0.9]},
+            {"name": "bottle", "type": "empty", "location": [1.9, 2.9, 0.9]}
+        ]
+    }
+    
+    plan = decomposer.decompose_task(instruction, current_state)
+    print("Generated Plan:")
+    print(json.dumps(plan, indent=2))
+
+# example_task_decomposition()  # Uncomment to run example
+```
+
+## Context-Aware Planning
+
+### World Model Integration
+
+LLM-based cognitive planners need to maintain and update a world model to make context-aware decisions:
+
+```python
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Any
+import datetime
+
+@dataclass
+class Object:
+    """Represents an object in the robot's world model"""
+    id: str
+    name: str
+    category: str
+    location: List[float]  # [x, y, z]
+    properties: Dict[str, Any]
+    last_seen: datetime.datetime
+    confidence: float
+
+@dataclass
+class Location:
+    """Represents a location in the robot's world model"""
+    id: str
+    name: str
+    coordinates: List[float]  # [x, y, z]
+    description: str
+    objects: List[str]  # List of object IDs
+    accessibility: str  # 'reachable', 'partially_reachable', 'unreachable'
+
+class WorldModel:
+    """Maintains the robot's world model for cognitive planning"""
+    
+    def __init__(self):
+        self.objects: Dict[str, Object] = {}
+        self.locations: Dict[str, Location] = {}
+        self.robot_state = {
+            'location': [0, 0, 0],
+            'orientation': 0,  # radians
+            'has_object': None,
+            'battery_level': 1.0,
+            'gripper_status': 'open'  # 'open', 'closed', 'holding_object'
+        }
+        self.update_history = []
+    
+    def update_object(self, obj: Object):
+        """Update or add an object to the world model"""
+        self.objects[obj.id] = obj
+        self._log_update(f"Updated object: {obj.name}")
+    
+    def update_location(self, location: Location):
+        """Update or add a location to the world model"""
+        # Update objects in location
+        for obj_id in location.objects:
+            if obj_id in self.objects:
+                self.objects[obj_id].location = location.coordinates
+        
+        self.locations[location.id] = location
+        self._log_update(f"Updated location: {location.name}")
+    
+    def get_reachable_objects(self, max_distance: float = 1.5) -> List[Object]:
+        """Get objects within reach of the robot"""
+        robot_pos = self.robot_state['location']
+        reachable = []
+        
+        for obj in self.objects.values():
+            distance = self._calculate_distance(robot_pos, obj.location)
+            if distance <= max_distance:
+                reachable.append(obj)
+        
+        return reachable
+    
+    def get_objects_by_category(self, category: str) -> List[Object]:
+        """Get objects of a specific category"""
+        return [obj for obj in self.objects.values() if obj.category == category]
+    
+    def get_location_by_name(self, name: str) -> Optional[Location]:
+        """Get location by name"""
+        for loc in self.locations.values():
+            if loc.name.lower() == name.lower():
+                return loc
+        return None
+    
+    def update_robot_state(self, new_state: Dict[str, Any]):
+        """Update robot's state in the world model"""
+        self.robot_state.update(new_state)
+        self._log_update(f"Robot state updated: {new_state}")
+    
+    def _calculate_distance(self, pos1: List[float], pos2: List[float]) -> float:
+        """Calculate Euclidean distance between two 3D positions"""
+        return sum((a - b) ** 2 for a, b in zip(pos1, pos2)) ** 0.5
+    
+    def _log_update(self, message: str):
+        """Log world model updates"""
+        self.update_history.append({
+            'timestamp': datetime.datetime.now(),
+            'message': message
+        })
+
+class ContextAwarePlanner:
+    """Planner that considers world context for better LLM reasoning"""
+    
+    def __init__(self, world_model: WorldModel, llm_decomposer: LLMTaskDecomposer):
+        self.world_model = world_model
+        self.llm_decomposer = llm_decomposer
+    
+    def plan_with_context(self, instruction: str) -> Dict:
+        """Plan task considering current world context"""
+        # Build context from world model
+        context = self._build_context()
+        
+        # Decompose task with context
+        plan = self.llm_decomposer.decompose_task(instruction, context)
+        
+        # Validate plan against current state
+        validated_plan = self._validate_plan_against_context(plan)
+        
+        return validated_plan
+    
+    def _build_context(self) -> Dict[str, Any]:
+        """Build context from world model for LLM"""
+        return {
+            "robot_state": self.world_model.robot_state,
+            "detected_objects": [
+                {
+                    "id": obj.id,
+                    "name": obj.name,
+                    "category": obj.category,
+                    "location": obj.location,
+                    "properties": obj.properties,
+                    "confidence": obj.confidence
+                }
+                for obj in self.world_model.get_reachable_objects()
+            ],
+            "known_locations": {
+                loc.id: {
+                    "name": loc.name,
+                    "coordinates": loc.coordinates,
+                    "description": loc.description,
+                    "accessibility": loc.accessibility,
+                    "objects": loc.objects
+                }
+                for loc in self.world_model.locations.values()
+            },
+            "system_time": datetime.datetime.now().isoformat(),
+            "battery_level": self.world_model.robot_state.get('battery_level', 1.0)
+        }
+    
+    def _validate_plan_against_context(self, plan: Dict) -> Dict:
+        """Validate the LLM-generated plan against current world state"""
+        validated_plan = plan.copy()
+        
+        # Check if referenced objects exist
+        for subtask in validated_plan.get('subtasks', []):
+            if 'object' in subtask and subtask['object']:
+                # Check if object exists in world model
+                obj_exists = any(
+                    obj.name.lower() == subtask['object'].lower()
+                    for obj in self.world_model.objects.values()
+                )
+                if not obj_exists:
+                    subtask['needs_detection'] = True
+                    # TODO: Add object detection subtask
+        
+        # Check location accessibility
+        for subtask in validated_plan.get('subtasks', []):
+            if 'location' in subtask and subtask['location']:
+                loc = self.world_model.get_location_by_name(subtask['location'])
+                if loc and loc.accessibility == 'unreachable':
+                    subtask['needs_navigation_path'] = True
+        
+        return validated_plan
+
+# Example usage
+def example_context_aware_planning():
+    # Initialize components
+    world_model = WorldModel()
+    llm_decomposer = LLMTaskDecomposer()
+    planner = ContextAwarePlanner(world_model, llm_decomposer)
+    
+    # Add some objects to world model
+    mug = Object(
+        id="obj1",
+        name="red_mug",
+        category="container",
+        location=[2.0, 3.0, 0.9],
+        properties={"color": "red", "material": "ceramic"},
+        last_seen=datetime.datetime.now(),
+        confidence=0.9
+    )
+    world_model.update_object(mug)
+    
+    # Add location
+    kitchen = Location(
+        id="loc1",
+        name="kitchen",
+        coordinates=[2.0, 3.0, 0.0],
+        description="Kitchen with counter and dishwasher",
+        objects=["obj1"],
+        accessibility="reachable"
+    )
+    world_model.update_location(kitchen)
+    
+    # Plan with context
+    instruction = "Pick up the red mug and place it on the counter"
+    plan = planner.plan_with_context(instruction)
+    
+    print("Context-aware plan:")
+    print(json.dumps(plan, indent=2, default=str))
+```
+
+## Memory-Augmented Reasoning
+
+### Short-term and Long-term Memory
+
+LLM-based cognitive planners benefit from memory systems that store task history, learned patterns, and contextual information:
+
+```python
+import pickle
+from collections import deque
+import hashlib
+
+class MemorySystem:
+    """Memory system for LLM-based cognitive planning"""
+    
+    def __init__(self, max_short_term=100, max_long_term=1000):
+        # Short-term memory (working memory) for current tasks
+        self.short_term_memory = deque(maxlen=max_short_term)
+        
+        # Long-term memory for learned patterns and experiences
+        self.long_term_memory = {}
+        self.memory_file = "robot_memory.pkl"
+        
+        # Task patterns learned over time
+        self.task_patterns = {}
+        
+    def store_short_term(self, entry: Dict[str, Any], category: str = "default"):
+        """Store entry in short-term memory"""
+        entry_with_meta = {
+            "timestamp": datetime.datetime.now(),
+            "category": category,
+            "data": entry,
+            "id": hashlib.md5(str(entry).encode()).hexdigest()[:8]
+        }
+        self.short_term_memory.append(entry_with_meta)
+    
+    def store_long_term(self, key: str, value: Any, category: str = "knowledge"):
+        """Store entry in long-term memory"""
+        self.long_term_memory[key] = {
+            "timestamp": datetime.datetime.now(),
+            "category": category,
+            "value": value,
+            "access_count": 0
+        }
+    
+    def retrieve_similar_tasks(self, current_task: str, top_k: int = 5) -> List[Dict]:
+        """Retrieve similar tasks from memory using simple string matching"""
+        import re
+        from difflib import SequenceMatcher
+        
+        current_words = set(re.findall(r'\w+', current_task.lower()))
+        similar_tasks = []
+        
+        # Search in short-term memory
+        for entry in self.short_term_memory:
+            if entry["category"] == "task_history":
+                task_text = entry["data"].get("instruction", "")
+                task_words = set(re.findall(r'\w+', task_text.lower()))
+                
+                similarity = len(current_words.intersection(task_words)) / len(current_words.union(task_words))
+                if similarity > 0.3:  # Threshold for similarity
+                    similar_tasks.append({
+                        "task": task_text,
+                        "plan": entry["data"].get("decomposition", {}),
+                        "similarity": similarity,
+                        "timestamp": entry["timestamp"]
+                    })
+        
+        # Sort by similarity and return top K
+        similar_tasks.sort(key=lambda x: x["similarity"], reverse=True)
+        return similar_tasks[:top_k]
+    
+    def learn_task_pattern(self, task_description: str, successful_plan: Dict):
+        """Learn patterns from successful task executions"""
+        import re
+        
+        # Extract action sequences
+        actions = [subtask["action"] for subtask in successful_plan.get("subtasks", [])]
+        pattern_key = tuple(actions)
+        
+        if pattern_key not in self.task_patterns:
+            self.task_patterns[pattern_key] = {
+                "frequency": 0,
+                "average_success_rate": 0.0,
+                "related_tasks": set(),
+                "common_objects": set()
+            }
+        
+        # Update pattern statistics
+        pattern_info = self.task_patterns[pattern_key]
+        pattern_info["frequency"] += 1
+        
+        # Extract related information
+        words = set(re.findall(r'\w+', task_description.lower()))
+        pattern_info["related_tasks"].update(words)
+        
+        # Extract common objects from plan
+        for subtask in successful_plan.get("subtasks", []):
+            if "object" in subtask and subtask["object"]:
+                pattern_info["common_objects"].add(subtask["object"])
+    
+    def get_task_advice(self, current_task: str) -> Dict:
+        """Get advice for current task based on memory"""
+        advice = {
+            "similar_tasks": self.retrieve_similar_tasks(current_task),
+            "recommended_pattern": None,
+            "common_mistakes_to_avoid": [],
+            "estimated_difficulty": "medium"
+        }
+        
+        # Find related patterns
+        import re
+        current_words = set(re.findall(r'\w+', current_task.lower()))
+        
+        best_pattern = None
+        best_similarity = 0
+        
+        for pattern, info in self.task_patterns.items():
+            pattern_words = set()
+            for word_set in info["related_tasks"]:
+                pattern_words.update(re.findall(r'\w+', word_set))
+            
+            similarity = len(current_words.intersection(pattern_words)) / len(current_words.union(pattern_words))
+            if similarity > best_similarity:
+                best_similarity = similarity
+                best_pattern = (pattern, info)
+        
+        if best_pattern and best_similarity > 0.5:
+            advice["recommended_pattern"] = {
+                "actions": list(best_pattern[0]),
+                "info": best_pattern[1]
+            }
+        
+        return advice
+    
+    def save_memory(self):
+        """Save memory to persistent storage"""
+        memory_data = {
+            "short_term": list(self.short_term_memory),
+            "long_term": self.long_term_memory,
+            "task_patterns": self.task_patterns
+        }
+        
+        with open(self.memory_file, 'wb') as f:
+            pickle.dump(memory_data, f)
+    
+    def load_memory(self):
+        """Load memory from persistent storage"""
+        try:
+            with open(self.memory_file, 'rb') as f:
+                memory_data = pickle.load(f)
+            
+            self.short_term_memory = deque(memory_data.get("short_term", []), 
+                                         maxlen=len(self.short_term_memory) if self.short_term_memory else 100)
+            self.long_term_memory = memory_data.get("long_term", {})
+            self.task_patterns = memory_data.get("task_patterns", {})
+            
+        except FileNotFoundError:
+            print("No existing memory file found, starting fresh")
+
+class MemoryAugmentedPlanner:
+    """Cognitive planner with memory augmentation"""
+    
+    def __init__(self, world_model: WorldModel, llm_decomposer: LLMTaskDecomposer):
+        self.world_model = world_model
+        self.llm_decomposer = llm_decomposer
+        self.memory_system = MemorySystem()
+        self.memory_system.load_memory()
+    
+    def plan_with_memory(self, instruction: str) -> Dict:
+        """Plan task using memory-augmented reasoning"""
+        # Get advice from memory
+        memory_advice = self.memory_system.get_task_advice(instruction)
+        
+        # Build enhanced context with memory
+        context = self._build_enhanced_context(instruction, memory_advice)
+        
+        # Generate plan with enhanced context
+        plan = self.llm_decomposer.decompose_task(instruction, context)
+        
+        # Store in short-term memory
+        self.memory_system.store_short_term({
+            "instruction": instruction,
+            "decomposition": plan,
+            "context_used": context
+        }, category="task_history")
+        
+        # Learn from successful patterns
+        self._learn_from_plan(instruction, plan)
+        
+        return plan
+    
+    def _build_enhanced_context(self, instruction: str, memory_advice: Dict) -> Dict:
+        """Build context enhanced with memory information"""
+        base_context = {
+            "robot_state": self.world_model.robot_state,
+            "environment_state": self._build_context(),
+            "instruction": instruction
+        }
+        
+        # Add memory advice if available
+        if memory_advice.get("similar_tasks"):
+            base_context["similar_tasks"] = memory_advice["similar_tasks"][:3]  # Top 3
+        
+        if memory_advice.get("recommended_pattern"):
+            base_context["recommended_pattern"] = memory_advice["recommended_pattern"]
+        
+        return base_context
+    
+    def _learn_from_plan(self, instruction: str, plan: Dict):
+        """Learn from the generated plan"""
+        if plan.get("success_criteria"):  # If this was executed and successful
+            self.memory_system.learn_task_pattern(instruction, plan)
+    
+    def save_state(self):
+        """Save planner state including memory"""
+        self.memory_system.save_memory()
+```
+
+## Hierarchical Planning with LLMs
+
+### Multi-Level Planning Hierarchy
+
+LLM-based cognitive planners can operate at multiple levels of abstraction:
+
+```python
+class HierarchicalLLMPlanner:
+    """Hierarchical planning system using LLMs at multiple levels"""
+    
+    def __init__(self, world_model: WorldModel):
+        self.world_model = world_model
+        self.high_level_planner = LLMTaskDecomposer()
+        self.mid_level_planner = ContextAwarePlanner(world_model, LLMTaskDecomposer())
+        self.low_level_planner = self._init_low_level_planner()
+        
+    def _init_low_level_planner(self):
+        """Initialize low-level action planner (typically non-LLM for speed)"""
+        # This would interface with motion planners, grasp planners, etc.
+        return SimpleActionPlanner()
+    
+    def hierarchical_plan(self, high_level_instruction: str) -> Dict:
+        """
+        Perform hierarchical planning:
+        1. High-level: Task decomposition using LLM
+        2. Mid-level: Context-aware refinement
+        3. Low-level: Action primitive generation
+        """
+        # Step 1: High-level decomposition
+        high_level_plan = self.high_level_planner.decompose_task(
+            high_level_instruction,
+            {"robot_capabilities": ["navigation", "manipulation", "perception"]}
+        )
+        
+        # Step 2: Mid-level contextual refinement
+        mid_level_plan = self._refine_with_context(high_level_plan)
+        
+        # Step 3: Low-level action generation
+        low_level_plan = self._generate_action_primitives(mid_level_plan)
+        
+        return {
+            "high_level": high_level_plan,
+            "mid_level": mid_level_plan,
+            "low_level": low_level_plan,
+            "complete_plan": self._integrate_plans(high_level_plan, mid_level_plan, low_level_plan)
+        }
+    
+    def _refine_with_context(self, high_level_plan: Dict) -> Dict:
+        """Refine high-level plan with world context"""
+        context = self.mid_level_planner._build_context()
+        
+        # Add context information to the plan
+        refined = high_level_plan.copy()
+        refined["context"] = context
+        
+        # Check feasibility of each subtask
+        for subtask in refined.get("subtasks", []):
+            self._validate_subtask_with_context(subtask, context)
+        
+        return refined
+    
+    def _validate_subtask_with_context(self, subtask: Dict, context: Dict):
+        """Validate subtask against current context"""
+        # Add feasibility checks
+        subtask["is_feasible"] = True
+        subtask["confidence"] = 0.8  # Default confidence
+        
+        if "location" in subtask:
+            # Check if location is accessible
+            target_location = subtask["location"]
+            if target_location not in [loc.name for loc in self.world_model.locations.values()]:
+                subtask["needs_mapping"] = True
+                subtask["confidence"] *= 0.7
+        
+        if "object" in subtask:
+            # Check if object is known/detectable
+            target_object = subtask["object"]
+            known_objects = [obj.name for obj in self.world_model.objects.values()]
+            if target_object not in known_objects:
+                subtask["needs_detection"] = True
+                subtask["confidence"] *= 0.6
+    
+    def _generate_action_primitives(self, mid_level_plan: Dict) -> Dict:
+        """Generate low-level action primitives from mid-level plan"""
+        action_primitives = []
+        
+        for subtask in mid_level_plan.get("subtasks", []):
+            primitives = self._subtask_to_primitives(subtask)
+            action_primitives.extend(primitives)
+        
+        return {
+            "action_sequence": action_primitives,
+            "execution_order": list(range(len(action_primitives))),
+            "safety_constraints": self._derive_safety_constraints(mid_level_plan)
+        }
+    
+    def _subtask_to_primitives(self, subtask: Dict) -> List[Dict]:
+        """Convert subtask to primitive actions"""
+        action_map = {
+            "navigate_to": ["move_base_to_location"],
+            "approach_object": ["move_base_to_object", "align_with_object"],
+            "grasp_object": ["position_gripper", "close_gripper", "verify_grasp"],
+            "place_object": ["navigate_to_place_location", "position_for_placement", "open_gripper"],
+            "scan_environment": ["pan_camera", "process_image", "update_object_map"]
+        }
+        
+        primitives = []
+        action = subtask.get("action", "")
+        
+        if action in action_map:
+            for primitive in action_map[action]:
+                primitive_action = {
+                    "primitive": primitive,
+                    "parameters": self._derive_primitive_params(subtask),
+                    "preconditions": self._get_preconditions(primitive),
+                    "postconditions": self._get_postconditions(primitive)
+                }
+                primitives.append(primitive_action)
+        else:
+            # Unknown action, create generic placeholder
+            primitives.append({
+                "primitive": "unknown_action",
+                "parameters": {"raw_action": action},
+                "preconditions": [],
+                "postconditions": []
+            })
+        
+        return primitives
+    
+    def _derive_primitive_params(self, subtask: Dict) -> Dict:
+        """Derive parameters for low-level primitives"""
+        params = {}
+        
+        if "location" in subtask:
+            params["target_location"] = subtask["location"]
+        
+        if "object" in subtask:
+            params["target_object"] = subtask["object"]
+        
+        if "parameters" in subtask:
+            params.update(subtask["parameters"])
+        
+        return params
+    
+    def _get_preconditions(self, primitive: str) -> List[str]:
+        """Get preconditions for a primitive action"""
+        preconditions = {
+            "move_base_to_location": ["base_enabled", "navigation_system_active"],
+            "close_gripper": ["gripper_moving", "no_object_detected"],
+            "open_gripper": ["gripper_closed"],
+            "verify_grasp": ["gripper_closed", "object_in_gripper"]
+        }
+        return preconditions.get(primitive, [])
+    
+    def _get_postconditions(self, primitive: str) -> List[str]:
+        """Get postconditions for a primitive action"""
+        postconditions = {
+            "move_base_to_location": ["at_target_location"],
+            "close_gripper": ["gripper_closed"],
+            "open_gripper": ["gripper_open"],
+            "verify_grasp": ["object_grasped"]
+        }
+        return postconditions.get(primitive, [])
+    
+    def _derive_safety_constraints(self, plan: Dict) -> List[Dict]:
+        """Derive safety constraints from the plan"""
+        constraints = []
+        
+        # Add general safety constraints
+        constraints.append({
+            "type": "speed_limit",
+            "value": 0.5,  # m/s
+            "context": "navigation"
+        })
+        
+        constraints.append({
+            "type": "force_limit",
+            "value": 50,  # Newtons
+            "context": "manipulation"
+        })
+        
+        # Add task-specific constraints
+        if any("fragile" in str(subtask) for subtask in plan.get("subtasks", [])):
+            constraints.append({
+                "type": "handle_with_care",
+                "context": "manipulation"
+            })
+        
+        return constraints
+    
+    def _integrate_plans(self, high_plan: Dict, mid_plan: Dict, low_plan: Dict) -> Dict:
+        """Integrate all planning levels into a coherent execution plan"""
+        return {
+            "original_instruction": high_plan.get("instruction"),
+            "high_level_tasks": [sub["description"] for sub in high_plan.get("subtasks", [])],
+            "detailed_subtasks": mid_plan.get("subtasks", []),
+            "action_primitives": low_plan["action_sequence"],
+            "execution_strategy": self._create_execution_strategy(low_plan["action_sequence"]),
+            "monitoring_points": self._identify_monitoring_points(low_plan["action_sequence"]),
+            "recovery_strategies": self._create_recovery_strategies(low_plan["action_sequence"])
+        }
+    
+    def _create_execution_strategy(self, action_sequence: List[Dict]) -> str:
+        """Create execution strategy based on action sequence"""
+        strategy = "sequential"  # Default
+        
+        # Analyze for potential parallelization opportunities
+        has_navigation = any("move" in action.get("primitive", "") for action in action_sequence)
+        has_manipulation = any("gripper" in action.get("primitive", "") for action in action_sequence)
+        
+        if has_navigation and has_manipulation:
+            strategy = "coordinated"  # Navigate and manipulate as needed
+        
+        return strategy
+    
+    def _identify_monitoring_points(self, action_sequence: List[Dict]) -> List[int]:
+        """Identify key monitoring points in the action sequence"""
+        monitoring_points = []
+        
+        for i, action in enumerate(action_sequence):
+            if "verify" in action.get("primitive", "") or "detect" in action.get("primitive", ""):
+                monitoring_points.append(i)
+        
+        return monitoring_points
+    
+    def _create_recovery_strategies(self, action_sequence: List[Dict]) -> List[Dict]:
+        """Create recovery strategies for potential failures"""
+        strategies = []
+        
+        for i, action in enumerate(action_sequence):
+            primitive = action.get("primitive", "")
+            
+            if "grasp" in primitive:
+                strategies.append({
+                    "action_index": i,
+                    "failure_condition": "grasp_failed",
+                    "recovery": ["reposition_gripper", "retry_grasp", "abort_task"]
+                })
+            elif "navigate" in primitive:
+                strategies.append({
+                    "action_index": i,
+                    "failure_condition": "navigation_failed",
+                    "recovery": ["find_alternative_path", "request_assistance", "return_to_home"]
+                })
+        
+        return strategies
+
+class SimpleActionPlanner:
+    """Placeholder for low-level action planning"""
+    def plan_action_primitive(self, primitive: str, params: Dict) -> List[Dict]:
+        """Plan a low-level action primitive"""
+        # In a real system, this would interface with motion planners
+        return [{"command": primitive, "parameters": params}]
+```
+
+## Planning Validation and Refinement
+
+### Plan Validation System
+
+```python
+class PlanValidator:
+    """Validate LLM-generated plans for correctness and safety"""
+    
+    def __init__(self, world_model: WorldModel):
+        self.world_model = world_model
+        self.validation_rules = self._define_validation_rules()
+    
+    def _define_validation_rules(self) -> List[Dict]:
+        """Define rules for plan validation"""
+        return [
+            {
+                "name": "object_existence",
+                "condition": lambda plan: self._check_object_existence(plan),
+                "severity": "high",
+                "message": "Referenced objects may not exist in current environment"
+            },
+            {
+                "name": "location_accessibility", 
+                "condition": lambda plan: self._check_location_accessibility(plan),
+                "severity": "high",
+                "message": "Target locations may not be accessible"
+            },
+            {
+                "name": "action_feasibility",
+                "condition": lambda plan: self._check_action_feasibility(plan),
+                "severity": "medium",
+                "message": "Some actions may not be feasible given current state"
+            },
+            {
+                "name": "temporal_consistency",
+                "condition": lambda plan: self._check_temporal_consistency(plan),
+                "severity": "low",
+                "message": "Potential temporal inconsistencies in plan"
+            },
+            {
+                "name": "resource_utilization",
+                "condition": lambda plan: self._check_resource_utilization(plan),
+                "severity": "medium", 
+                "message": "Plan may exceed resource limitations"
+            }
+        ]
+    
+    def validate_plan(self, plan: Dict) -> Dict:
+        """Validate a plan against all rules"""
+        validation_result = {
+            "is_valid": True,
+            "issues": [],
+            "warnings": [],
+            "suggestions": []
+        }
+        
+        for rule in self.validation_rules:
+            try:
+                is_valid = rule["condition"](plan)
+                if not is_valid:
+                    issue = {
+                        "rule": rule["name"],
+                        "severity": rule["severity"],
+                        "message": rule["message"],
+                        "timestamp": datetime.datetime.now()
+                    }
+                    
+                    if rule["severity"] == "high":
+                        validation_result["is_valid"] = False
+                        validation_result["issues"].append(issue)
+                    else:
+                        validation_result["warnings"].append(issue)
+                        
+            except Exception as e:
+                print(f"Error validating rule {rule['name']}: {e}")
+        
+        # Add suggestions for improvement
+        validation_result["suggestions"] = self._generate_suggestions(plan)
+        
+        return validation_result
+    
+    def _check_object_existence(self, plan: Dict) -> bool:
+        """Check if referenced objects exist in the world model"""
+        all_objects = [obj.name for obj in self.world_model.objects.values()]
+        
+        for subtask in plan.get("subtasks", []):
+            if "object" in subtask and subtask["object"]:
+                if subtask["object"] not in all_objects:
+                    return False
+        return True
+    
+    def _check_location_accessibility(self, plan: Dict) -> bool:
+        """Check if target locations are accessible"""
+        all_locations = [loc.name for loc in self.world_model.locations.values()]
+        
+        for subtask in plan.get("subtasks", []):
+            if "location" in subtask and subtask["location"]:
+                if subtask["location"] not in all_locations:
+                    return False
+        return True
+    
+    def _check_action_feasibility(self, plan: Dict) -> bool:
+        """Check if actions are feasible given current state"""
+        # Check if robot can perform required actions
+        robot_capabilities = self.world_model.robot_state.get("capabilities", [])
+        
+        for subtask in plan.get("subtasks", []):
+            action = subtask.get("action", "")
+            # This is a simplified check - real implementation would be more detailed
+            if action in ["grasp_object", "place_object"] and "manipulation" not in robot_capabilities:
+                return False
+        
+        return True
+    
+    def _check_temporal_consistency(self, plan: Dict) -> bool:
+        """Check for temporal consistency in the plan"""
+        # Check dependencies between subtasks
+        subtasks = plan.get("subtasks", [])
+        task_ids = [sub["id"] for sub in subtasks if "id" in sub]
+        
+        for subtask in subtasks:
+            if "dependencies" in subtask:
+                for dep_id in subtask["dependencies"]:
+                    if dep_id not in task_ids:
+                        return False  # Dependency doesn't exist
+                    if dep_id >= subtask["id"]:
+                        return False  # Dependency comes after the task
+        
+        return True
+    
+    def _check_resource_utilization(self, plan: Dict) -> bool:
+        """Check if plan uses resources within limits"""
+        estimated_time = plan.get("estimated_duration", 0)
+        battery_level = self.world_model.robot_state.get("battery_level", 1.0)
+        
+        # Rough estimate: 1 hour of operation uses ~0.2 battery
+        required_battery = min(estimated_time / 3600 * 0.2, 1.0)
+        
+        return battery_level >= required_battery
+    
+    def _generate_suggestions(self, plan: Dict) -> List[str]:
+        """Generate suggestions for plan improvement"""
+        suggestions = []
+        
+        # Suggest plan refinement
+        if len(plan.get("subtasks", [])) > 8:
+            suggestions.append("Consider breaking down complex tasks into smaller subtasks")
+        
+        # Suggest safety checks
+        has_manipulation = any("grasp" in sub.get("action", "") for sub in plan.get("subtasks", []))
+        if has_manipulation:
+            suggestions.append("Add object verification steps after grasping")
+        
+        return suggestions
+
+# Example usage
+def example_hierarchical_planning():
+    # Initialize components
+    world_model = WorldModel()
+    planner = HierarchicalLLMPlanner(world_model)
+    validator = PlanValidator(world_model)
+    
+    # Add some context to world model
+    kitchen = Location(
+        id="kitchen1",
+        name="kitchen",
+        coordinates=[2.0, 3.0, 0.0],
+        description="Main kitchen area",
+        objects=[],
+        accessibility="reachable"
+    )
+    world_model.update_location(kitchen)
+    
+    # Perform hierarchical planning
+    instruction = "Navigate to the kitchen, pick up a cup, and bring it to the living room"
+    
+    try:
+        hierarchical_plan = planner.hierarchical_plan(instruction)
+        
+        print("High-level plan:")
+        print(json.dumps(hierarchical_plan["high_level"], indent=2))
+        
+        print("\nMid-level plan:")
+        print(json.dumps(hierarchical_plan["mid_level"], indent=2)[:500], "...")  # Truncate for brevity
+        
+        print("\nLow-level action primitives:")
+        print(json.dumps(hierarchical_plan["low_level"], indent=2)[:500], "...")
+        
+        # Validate the complete plan
+        validation = validator.validate_plan(hierarchical_plan["high_level"])
+        print(f"\nPlan validation result: {validation}")
+        
+    except Exception as e:
+        print(f"Error in hierarchical planning: {e}")
+
+# example_hierarchical_planning()  # Uncomment to run example
+```
+
+## Hands-On Exercise
+
+Create a comprehensive LLM-based cognitive planning system that:
+
+1. Implements a hierarchical planning architecture (high-level task decomposition, mid-level contextual refinement, low-level action primitive generation)
+2. Develops a memory system that learns from successful task executions and provides advice for similar tasks
+3. Creates a context-aware planning system that considers the robot's current state and environment
+4. Builds a validation system that checks plans for safety, feasibility, and consistency
+5. Tests the system with various complex instructions and evaluates the quality of the generated plans
+6. Implements error recovery strategies for when plans fail during execution
+
+This exercise will demonstrate how LLMs can serve as sophisticated cognitive planners that enable humanoid robots to understand complex natural language instructions and execute them safely and effectively.

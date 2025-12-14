@@ -1,0 +1,694 @@
+---
+sidebar_position: 5
+---
+
+# Hands-on: Your First Humanoid Controller
+
+## Overview
+
+In this hands-on exercise, you'll implement a complete humanoid controller that can move the head and arms, and process sensor data. This will tie together everything you've learned about ROS 2 nodes, topics, services, parameters, and launch files.
+
+## Prerequisites
+
+Before starting this exercise, make sure you have:
+- ROS 2 Humble Hawksbill (or newer) installed
+- A basic understanding of Python and basic linear algebra
+- Completed the previous chapters on ROS 2 fundamentals
+
+## Step 1: Create the Package Structure
+
+First, let's create a package for our humanoid controller:
+
+```bash
+mkdir -p ~/ros2_ws/src
+cd ~/ros2_ws/src
+ros2 pkg create --build-type ament_python humanoid_controller --dependencies rclpy std_msgs sensor_msgs geometry_msgs builtin_interfaces
+cd humanoid_controller
+```
+
+This creates the basic package structure. Let's look at the files we'll be implementing:
+
+```
+humanoid_controller/
+├── humanoid_controller/
+│   ├── __init__.py
+│   ├── head_controller.py
+│   ├── arm_controller.py
+│   ├── sensor_processor.py
+│   └── humanoid_manager.py
+├── launch/
+│   └── humanoid_bringup.launch.py
+├── config/
+│   └── humanoid_params.yaml
+├── test/
+├── package.xml
+├── setup.cfg
+├── setup.py
+└── README.md
+```
+
+## Step 2: Implement the Head Controller
+
+Create `humanoid_controller/head_controller.py`:
+
+```python
+import rclpy
+from rclpy.node import Node
+from std_msgs.msg import Float64MultiArray
+from geometry_msgs.msg import Vector3
+import time
+import math
+
+class HeadController(Node):
+    def __init__(self):
+        super().__init__('head_controller')
+        
+        # Declare parameters
+        self.declare_parameter('control_frequency', 50.0)
+        self.declare_parameter('max_head_speed', 1.0)
+        
+        # Get parameter values
+        self.control_frequency = self.get_parameter('control_frequency').value
+        self.max_head_speed = self.get_parameter('max_head_speed').value
+        
+        # Publishers for head joints
+        self.head_cmd_publisher = self.create_publisher(
+            Float64MultiArray,
+            '/head_joint_commands',
+            10
+        )
+        
+        # Timer for control loop
+        self.control_timer = self.create_timer(
+            1.0 / self.control_frequency,
+            self.control_loop
+        )
+        
+        self.get_logger().info('Head Controller initialized')
+        
+        # Simple trajectory variables
+        self.time_offset = time.time()
+        self.head_yaw = 0.0
+        self.head_pitch = 0.0
+
+    def control_loop(self):
+        """Main control loop for head movement"""
+        current_time = time.time() - self.time_offset
+        
+        # Create smooth head movement pattern
+        self.head_yaw = 0.5 * math.sin(0.5 * current_time)  # Side to side
+        self.head_pitch = 0.3 * math.cos(0.3 * current_time)  # Up and down
+        
+        # Create command message
+        cmd_msg = Float64MultiArray()
+        cmd_msg.data = [self.head_yaw, self.head_pitch]  # [yaw, pitch]
+        
+        # Publish command
+        self.head_cmd_publisher.publish(cmd_msg)
+        
+        self.get_logger().debug(f'Head command: yaw={self.head_yaw:.2f}, pitch={self.head_pitch:.2f}')
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    head_controller = HeadController()
+    
+    try:
+        rclpy.spin(head_controller)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        head_controller.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()
+```
+
+## Step 3: Implement the Arm Controller
+
+Create `humanoid_controller/arm_controller.py`:
+
+```python
+import rclpy
+from rclpy.node import Node
+from std_msgs.msg import Float64MultiArray
+import time
+import math
+
+class ArmController(Node):
+    def __init__(self):
+        super().__init__('arm_controller')
+        
+        # Declare parameters
+        self.declare_parameter('control_frequency', 50.0)
+        self.declare_parameter('arm_swing_amplitude', 0.8)
+        self.declare_parameter('arm_swing_frequency', 0.5)
+        
+        # Get parameter values
+        self.control_frequency = self.get_parameter('control_frequency').value
+        self.arm_swing_amplitude = self.get_parameter('arm_swing_amplitude').value
+        self.arm_swing_frequency = self.get_parameter('arm_swing_frequency').value
+        
+        # Publishers for left and right arm commands
+        self.left_arm_publisher = self.create_publisher(
+            Float64MultiArray,
+            '/left_arm_joint_commands',
+            10
+        )
+        
+        self.right_arm_publisher = self.create_publisher(
+            Float64MultiArray,
+            '/right_arm_joint_commands',
+            10
+        )
+        
+        # Timer for control loop
+        self.control_timer = self.create_timer(
+            1.0 / self.control_frequency,
+            self.control_loop
+        )
+        
+        self.get_logger().info('Arm Controller initialized')
+        
+        # Initialize arm positions
+        self.time_offset = time.time()
+
+    def control_loop(self):
+        """Main control loop for arm movement"""
+        current_time = time.time() - self.time_offset
+        
+        # Create coordinated arm movement
+        # Left arm moves opposite to right arm for natural walking motion
+        left_arm_pos = [
+            self.arm_swing_amplitude * math.sin(self.arm_swing_frequency * current_time),  # shoulder
+            self.arm_swing_amplitude * 0.5 * math.cos(self.arm_swing_frequency * current_time),  # elbow
+        ]
+        
+        right_arm_pos = [
+            self.arm_swing_amplitude * math.sin(self.arm_swing_frequency * current_time + math.pi),  # shoulder
+            self.arm_swing_amplitude * 0.5 * math.cos(self.arm_swing_frequency * current_time + math.pi),  # elbow
+        ]
+        
+        # Create and publish left arm command
+        left_cmd_msg = Float64MultiArray()
+        left_cmd_msg.data = left_arm_pos
+        self.left_arm_publisher.publish(left_cmd_msg)
+        
+        # Create and publish right arm command
+        right_cmd_msg = Float64MultiArray()
+        right_cmd_msg.data = right_arm_pos
+        self.right_arm_publisher.publish(right_cmd_msg)
+        
+        self.get_logger().debug(f'Left arm: {left_arm_pos}, Right arm: {right_arm_pos}')
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    arm_controller = ArmController()
+    
+    try:
+        rclpy.spin(arm_controller)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        arm_controller.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()
+```
+
+## Step 4: Implement the Sensor Processor
+
+Create `humanoid_controller/sensor_processor.py`:
+
+```python
+import rclpy
+from rclpy.node import Node
+from sensor_msgs.msg import JointState, Imu
+from std_msgs.msg import Float64
+import numpy as np
+
+class SensorProcessor(Node):
+    def __init__(self):
+        super().__init__('sensor_processor')
+        
+        # Declare parameters
+        self.declare_parameter('imu_topic', '/imu/data')
+        self.declare_parameter('joint_state_topic', '/joint_states')
+        
+        # Get parameter values
+        imu_topic = self.get_parameter('imu_topic').value
+        joint_state_topic = self.get_parameter('joint_state_topic').value
+        
+        # Subscribers for sensor data
+        self.joint_state_subscriber = self.create_subscription(
+            JointState,
+            joint_state_topic,
+            self.joint_state_callback,
+            10
+        )
+        
+        self.imu_subscriber = self.create_subscription(
+            Imu,
+            imu_topic,
+            self.imu_callback,
+            10
+        )
+        
+        # Publisher for processed sensor data
+        self.balance_publisher = self.create_publisher(
+            Float64,
+            '/balance_confidence',
+            10
+        )
+        
+        self.get_logger().info('Sensor Processor initialized')
+        
+        # Initialize sensor data storage
+        self.joint_positions = {}
+        self.joint_velocities = {}
+        self.joint_efforts = {}
+        
+        # IMU data
+        self.roll = 0.0
+        self.pitch = 0.0
+        self.yaw = 0.0
+
+    def joint_state_callback(self, msg):
+        """Process incoming joint state messages"""
+        for i, name in enumerate(msg.name):
+            if i < len(msg.position):
+                self.joint_positions[name] = msg.position[i]
+            if i < len(msg.velocity):
+                self.joint_velocities[name] = msg.velocity[i]
+            if i < len(msg.effort):
+                self.joint_efforts[name] = msg.effort[i]
+        
+        # Log some information
+        if 'head_yaw' in self.joint_positions:
+            self.get_logger().debug(f'Head yaw: {self.joint_positions["head_yaw"]:.3f}')
+    
+    def imu_callback(self, msg):
+        """Process IMU data and compute balance metrics"""
+        # Extract orientation from quaternion
+        w, x, y, z = (msg.orientation.w, msg.orientation.x, 
+                      msg.orientation.y, msg.orientation.z)
+        
+        # Convert to roll, pitch, yaw
+        self.roll = math.atan2(2.0 * (w * x + y * z), 
+                              1.0 - 2.0 * (x * x + y * y))
+        self.pitch = math.asin(2.0 * (w * y - z * x))
+        # Note: yaw calculation is more complex and often not needed for balance
+        
+        # Calculate balance confidence (simplified)
+        # Perfect balance is when roll and pitch are near zero
+        roll_confidence = max(0.0, 1.0 - abs(self.roll) / (math.pi/2))
+        pitch_confidence = max(0.0, 1.0 - abs(self.pitch) / (math.pi/2))
+        balance_confidence = (roll_confidence + pitch_confidence) / 2.0
+        
+        # Publish balance confidence
+        confidence_msg = Float64()
+        confidence_msg.data = balance_confidence
+        self.balance_publisher.publish(confidence_msg)
+        
+        self.get_logger().info(
+            f'Roll: {self.roll:.3f}, Pitch: {self.pitch:.3f}, Balance: {balance_confidence:.3f}'
+        )
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    sensor_processor = SensorProcessor()
+    
+    try:
+        rclpy.spin(sensor_processor)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        sensor_processor.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()
+```
+
+## Step 5: Create the Main Controller Manager
+
+Create `humanoid_controller/humanoid_manager.py`:
+
+```python
+import rclpy
+from rclpy.node import Node
+from std_msgs.msg import Bool, String
+from geometry_msgs.msg import Twist
+import math
+
+class HumanoidManager(Node):
+    def __init__(self):
+        super().__init__('humanoid_manager')
+        
+        # Declare parameters
+        self.declare_parameter('control_frequency', 10.0)
+        self.declare_parameter('safety_timeout', 5.0)
+        
+        # Get parameter values
+        self.control_frequency = self.get_parameter('control_frequency').value
+        self.safety_timeout = self.get_parameter('safety_timeout').value
+        
+        # Publishers for various commands
+        self.emergency_stop_publisher = self.create_publisher(
+            Bool,
+            '/emergency_stop',
+            10
+        )
+        
+        self.status_publisher = self.create_publisher(
+            String,
+            '/humanoid_status',
+            10
+        )
+        
+        # Subscriber for commands
+        self.command_subscriber = self.create_subscription(
+            Twist,
+            '/cmd_vel',
+            self.command_callback,
+            10
+        )
+        
+        # Timer for safety checks
+        self.safety_timer = self.create_timer(
+            1.0 / self.control_frequency,
+            self.safety_check
+        )
+        
+        self.get_logger().info('Humanoid Manager initialized')
+        
+        # State variables
+        self.last_command_time = self.get_clock().now()
+        self.is_active = True
+        self.current_behavior = "idle"
+
+    def command_callback(self, msg):
+        """Handle incoming commands"""
+        self.last_command_time = self.get_clock().now()
+        
+        # Interpret the command
+        linear_x = msg.linear.x
+        angular_z = msg.angular.z
+        
+        if abs(linear_x) > 0.1 or abs(angular_z) > 0.1:
+            self.current_behavior = "moving"
+        else:
+            self.current_behavior = "idle"
+        
+        self.get_logger().info(f'Received command: linear={linear_x:.2f}, angular={angular_z:.2f}')
+
+    def safety_check(self):
+        """Perform safety checks"""
+        current_time = self.get_clock().now()
+        time_since_last_command = (current_time - self.last_command_time).nanoseconds / 1e9
+        
+        # Check if we should activate safety mode
+        if time_since_last_command > self.safety_timeout:
+            if self.is_active:
+                self.get_logger().warn('Safety timeout - entering safe mode')
+                self.is_active = False
+                self.current_behavior = "safe_mode"
+        
+        # Publish status
+        status_msg = String()
+        status_msg.data = f"Active: {self.is_active}, Behavior: {self.current_behavior}"
+        self.status_publisher.publish(status_msg)
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    humanoid_manager = HumanoidManager()
+    
+    try:
+        rclpy.spin(humanoid_manager)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        humanoid_manager.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()
+```
+
+## Step 6: Create Parameter Configuration
+
+Create the config directory and parameter file:
+
+```bash
+mkdir config
+```
+
+Create `config/humanoid_params.yaml`:
+
+```yaml
+head_controller:
+  ros__parameters:
+    control_frequency: 50.0
+    max_head_speed: 1.0
+
+arm_controller:
+  ros__parameters:
+    control_frequency: 50.0
+    arm_swing_amplitude: 0.8
+    arm_swing_frequency: 0.5
+
+sensor_processor:
+  ros__parameters:
+    imu_topic: "/imu/data"
+    joint_state_topic: "/joint_states"
+
+humanoid_manager:
+  ros__parameters:
+    control_frequency: 10.0
+    safety_timeout: 5.0
+```
+
+## Step 7: Create the Launch File
+
+Create the launch directory and launch file:
+
+```bash
+mkdir launch
+```
+
+Create `launch/humanoid_bringup.launch.py`:
+
+```python
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+from ament_index_python.packages import get_package_share_directory
+import os
+
+def generate_launch_description():
+    # Get package share directory
+    pkg_share = get_package_share_directory('humanoid_controller')
+    
+    # Declare launch arguments
+    use_sim_time = LaunchConfiguration('use_sim_time')
+    
+    return LaunchDescription([
+        # Declare launch arguments
+        DeclareLaunchArgument(
+            'use_sim_time',
+            default_value='false',
+            description='Use simulation clock if true'
+        ),
+        
+        # Head controller node
+        Node(
+            package='humanoid_controller',
+            executable='head_controller',
+            name='head_controller',
+            parameters=[
+                {'use_sim_time': use_sim_time},
+                os.path.join(pkg_share, 'config', 'humanoid_params.yaml')
+            ],
+            output='screen',
+            respawn=True
+        ),
+        
+        # Arm controller node
+        Node(
+            package='humanoid_controller',
+            executable='arm_controller',
+            name='arm_controller',
+            parameters=[
+                {'use_sim_time': use_sim_time},
+                os.path.join(pkg_share, 'config', 'humanoid_params.yaml')
+            ],
+            output='screen',
+            respawn=True
+        ),
+        
+        # Sensor processor node
+        Node(
+            package='humanoid_controller',
+            executable='sensor_processor',
+            name='sensor_processor',
+            parameters=[
+                {'use_sim_time': use_sim_time},
+                os.path.join(pkg_share, 'config', 'humanoid_params.yaml')
+            ],
+            output='screen',
+            respawn=True
+        ),
+        
+        # Humanoid manager node
+        Node(
+            package='humanoid_controller',
+            executable='humanoid_manager',
+            name='humanoid_manager',
+            parameters=[
+                {'use_sim_time': use_sim_time},
+                os.path.join(pkg_share, 'config', 'humanoid_params.yaml')
+            ],
+            output='screen',
+            respawn=True
+        ),
+    ])
+```
+
+## Step 8: Update Setup Files
+
+Update `setup.py`:
+
+```python
+from setuptools import setup
+from glob import glob
+import os
+
+package_name = 'humanoid_controller'
+
+setup(
+    name=package_name,
+    version='0.1.0',
+    packages=[package_name],
+    data_files=[
+        ('share/ament_index/resource_index/packages',
+            ['resource/' + package_name]),
+        ('share/' + package_name, ['package.xml']),
+        (os.path.join('share', package_name, 'launch'), glob('launch/*.launch.py')),
+        (os.path.join('share', package_name, 'config'), glob('config/*.yaml')),
+    ],
+    install_requires=['setuptools'],
+    zip_safe=True,
+    maintainer='Your Name',
+    maintainer_email='your.email@example.com',
+    description='Humanoid robot controller package',
+    license='TODO: License declaration',
+    tests_require=['pytest'],
+    entry_points={
+        'console_scripts': [
+            'head_controller = humanoid_controller.head_controller:main',
+            'arm_controller = humanoid_controller.arm_controller:main',
+            'sensor_processor = humanoid_controller.sensor_processor:main',
+            'humanoid_manager = humanoid_controller.humanoid_manager:main',
+        ],
+    },
+)
+```
+
+Update `package.xml`:
+
+```xml
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>humanoid_controller</name>
+  <version>0.1.0</version>
+  <description>Humanoid robot controller package</description>
+  <maintainer email="your.email@example.com">Your Name</maintainer>
+  <license>TODO: License declaration</license>
+
+  <depend>rclpy</depend>
+  <depend>std_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>builtin_interfaces</depend>
+
+  <exec_depend>python3-numpy</exec_depend>
+
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
+```
+
+## Step 9: Build and Test Your Controller
+
+1. Build your package:
+```bash
+cd ~/ros2_ws
+colcon build --packages-select humanoid_controller
+source install/setup.bash
+```
+
+2. Launch the system:
+```bash
+ros2 launch humanoid_controller humanoid_bringup.launch.py
+```
+
+3. Monitor topics:
+```bash
+# Check active topics
+ros2 topic list
+
+# Monitor joint commands
+ros2 topic echo /head_joint_commands
+
+# Check system status
+ros2 topic echo /humanoid_status
+```
+
+## Step 10: Extend the Controller (Challenge)
+
+To further your understanding, try these extensions:
+
+1. **Add more sophisticated movements** - Implement walking gaits
+2. **Create a simple GUI** - Use tkinter to create a control interface
+3. **Add obstacle avoidance** - Subscribe to simulated laser scan data
+4. **Implement state machines** - Use py_trees for behavior trees
+5. **Add audio commands** - Integrate speech recognition
+
+## Troubleshooting
+
+Common issues and solutions:
+
+1. **"Module not found" errors**: Make sure you source your workspace (`source install/setup.bash`)
+2. **"Topic not found" errors**: Check that nodes are publishing to correct topic names
+3. **"Import errors"**: Verify all dependencies are listed in package.xml
+4. **"Permission errors"**: Ensure all Python files have execute permissions
+
+## Summary
+
+In this hands-on exercise, you've implemented a complete humanoid controller system with:
+- Multiple coordinated ROS 2 nodes
+- Proper parameter configuration
+- Launch files for system integration
+- Sensor processing capabilities
+- Safety mechanisms
+
+This forms the foundation for more complex humanoid robotics applications. The modular design allows you to extend functionality by adding new nodes while maintaining the existing architecture.
+
+In the next module, we'll explore simulation environments where these controllers can be tested safely before deployment on real hardware.

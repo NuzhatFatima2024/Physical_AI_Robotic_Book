@@ -1,0 +1,816 @@
+---
+sidebar_position: 5
+---
+
+# Unity for Human-Robot Interaction
+
+## Introduction to Unity in Robotics
+
+Unity has emerged as a powerful platform for developing human-robot interaction (HRI) scenarios, particularly for humanoid robots. Unlike traditional robotics simulators focused on physics, Unity excels at creating visually rich, interactive environments that can simulate human-robot social interactions, complex visual scenarios, and immersive experiences for both robot training and human operator interfaces.
+
+Unity's strengths in robotics include:
+- High-fidelity visual rendering
+- VR/AR development capabilities
+- Advanced animation systems
+- Rich interaction frameworks
+- Cross-platform deployment options
+- Large asset ecosystem
+
+## Setting Up Unity for Robotics
+
+### Unity Installation and Configuration
+
+For robotics applications, we recommend:
+1. Unity 2021.3 LTS or newer for stability
+2. Visual Studio or Rider as the development environment
+3. Additional packages for robotics integration
+
+### Essential Unity Packages for Robotics
+
+```csharp
+// In your Unity project, install these packages via Package Manager:
+// - ROS# (for ROS/ROS2 communication)
+// - ML-Agents (for AI training)
+// - XR packages (if developing VR/AR interfaces)
+// - Universal Render Pipeline (for high-quality visuals)
+```
+
+### Robotics-Specific Configuration
+
+For humanoid robotics work, set up your Unity project with these configurations:
+
+1. **Project Settings**:
+   - Set Physics timestep to match robotics requirements (0.01-0.02s)
+   - Configure Layer Collision Matrix appropriately
+   - Set up Tag Manager for robot parts
+
+2. **Scene Setup**:
+   - Use meters as the unit scale (Unity default)
+   - Set up proper coordinate system (ROS: X-forward, Y-left, Z-up)
+
+## Unity Robotics Hub Integration
+
+Unity provides the Robotics Hub package for seamless ROS/ROS2 integration:
+
+```csharp
+// Install the Unity Robotics Hub package
+// This enables communication between Unity and ROS systems
+using Unity.Robotics.ROSTCPConnector;
+using UnityEngine;
+using RosMessageTypes.Std;
+
+public class RobotController : MonoBehaviour
+{
+    ROSConnection ros;
+    string robotName = "humanoid_robot";
+    
+    void Start()
+    {
+        // Get the ROS connection static instance
+        ros = ROSConnection.instance;
+        
+        // Subscribe to robot commands
+        ros.Subscribe<Float32MultiArrayMsg>("/" + robotName + "/joint_commands", JointCommandCallback);
+    }
+    
+    void JointCommandCallback(Float32MultiArrayMsg cmd)
+    {
+        // Process joint commands and animate robot
+        ProcessJointCommands(cmd.data);
+    }
+    
+    void ProcessJointCommands(float[] jointValues)
+    {
+        // Apply joint values to Unity robot model
+        // Implementation depends on your robot's joint structure
+    }
+    
+    void Update()
+    {
+        // Send sensor data to ROS
+        PublishSensorData();
+    }
+    
+    void PublishSensorData()
+    {
+        // Publish camera images, IMU data, etc. to ROS topics
+    }
+}
+```
+
+## Creating Humanoid Robot Models in Unity
+
+### Importing Robot Designs
+
+Unity supports various 3D model formats that can be used for robot models:
+
+```csharp
+// Example: Loading a humanoid model with proper joint hierarchy
+public class HumanoidModel : MonoBehaviour
+{
+    [Header("Joint References")]
+    public Transform head;
+    public Transform leftArm;
+    public Transform rightArm;
+    public Transform leftLeg;
+    public Transform rightLeg;
+    public Transform torso;
+    
+    [Header("Joint Limits")]
+    public JointLimits headLimits;
+    public JointLimits armLimits;
+    public JointLimits legLimits;
+    
+    public void SetJointPositions(float[] positions)
+    {
+        // Map joint values to Unity transforms
+        if (positions.Length >= 3)
+        {
+            // Apply head rotation (yaw, pitch, roll)
+            head.localRotation = Quaternion.Euler(positions[0], positions[1], positions[2]);
+        }
+        
+        if (positions.Length >= 6)
+        {
+            // Apply arm rotations
+            leftArm.localRotation = Quaternion.Euler(positions[3], positions[4], positions[5]);
+            rightArm.localRotation = Quaternion.Euler(positions[6], positions[7], positions[8]);
+        }
+    }
+}
+
+[System.Serializable]
+public struct JointLimits
+{
+    public float minAngle;
+    public float maxAngle;
+    public float maxVelocity;
+}
+```
+
+### Animation and Control Systems
+
+Use Unity's Animation system for smooth humanoid movements:
+
+```csharp
+using UnityEngine;
+using UnityEngine.Animations;
+
+public class HumanoidAnimator : MonoBehaviour
+{
+    Animator animator;
+    HumanoidModel robotModel;
+    
+    // Animation parameters
+    int walkSpeedParam;
+    int armMovementParam;
+    int headMovementParam;
+    
+    void Start()
+    {
+        animator = GetComponent<Animator>();
+        robotModel = GetComponent<HumanoidModel>();
+        
+        // Initialize animation parameters
+        walkSpeedParam = Animator.StringToHash("WalkSpeed");
+        armMovementParam = Animator.StringToHash("ArmMovement");
+        headMovementParam = Animator.StringToHash("HeadMovement");
+    }
+    
+    public void UpdateFromJointCommands(float[] jointCommands)
+    {
+        // Update both direct joint control and animation-based control
+        robotModel.SetJointPositions(jointCommands);
+        
+        // Update animation parameters based on robot state
+        float walkSpeed = CalculateWalkSpeed(jointCommands);
+        float armMovement = CalculateArmMovement(jointCommands);
+        
+        animator.SetFloat(walkSpeedParam, walkSpeed);
+        animator.SetFloat(armMovementParam, armMovement);
+    }
+    
+    float CalculateWalkSpeed(float[] joints)
+    {
+        // Calculate based on leg joint patterns
+        // Implementation depends on your specific robot design
+        return 0f; // Placeholder
+    }
+    
+    float CalculateArmMovement(float[] joints)
+    {
+        // Calculate based on arm joint patterns
+        return 0f; // Placeholder
+    }
+}
+```
+
+## Implementing Human-Robot Interaction Scenarios
+
+### Social Interaction Behaviors
+
+```csharp
+using UnityEngine;
+using System.Collections;
+
+public class SocialBehavior : MonoBehaviour
+{
+    [Header("Interaction Settings")]
+    public float interactionDistance = 2.0f;
+    public LayerMask humanLayer;
+    
+    [Header("Behavior Patterns")]
+    public float greetingDelay = 1.0f;
+    public float attentionSpan = 5.0f;
+    
+    private Transform nearestHuman;
+    private float attentionTimer;
+    
+    void Update()
+    {
+        DetectHumans();
+        UpdateBehavior();
+    }
+    
+    void DetectHumans()
+    {
+        // Detect humans within interaction distance
+        Collider[] hits = Physics.OverlapSphere(transform.position, interactionDistance, humanLayer);
+        
+        if (hits.Length > 0)
+        {
+            nearestHuman = hits[0].transform;
+            attentionTimer = attentionSpan;
+        }
+        else
+        {
+            attentionTimer -= Time.deltaTime;
+            if (attentionTimer <= 0)
+                nearestHuman = null;
+        }
+    }
+    
+    void UpdateBehavior()
+    {
+        if (nearestHuman != null)
+        {
+            FaceHuman();
+            ExecuteSocialBehavior();
+        }
+        else
+        {
+            IdleBehavior();
+        }
+    }
+    
+    void FaceHuman()
+    {
+        Vector3 direction = nearestHuman.position - transform.position;
+        direction.y = 0; // Keep rotation in horizontal plane
+        transform.rotation = Quaternion.LookRotation(direction);
+    }
+    
+    void ExecuteSocialBehavior()
+    {
+        // Implement greeting, acknowledgment, or other social behaviors
+        // This could involve animations, speech synthesis, or gesture control
+    }
+    
+    void IdleBehavior()
+    {
+        // Implement idle behaviors when no humans are detected
+    }
+}
+```
+
+### Gesture and Movement Recognition
+
+```csharp
+using UnityEngine;
+
+public class GestureRecognizer : MonoBehaviour
+{
+    [Header("Gesture Detection")]
+    public float gestureDistance = 3.0f;
+    public float gestureRecognitionThreshold = 0.5f;
+    
+    [Header("Gesture Patterns")]
+    public AnimationCurve wavePattern;
+    public AnimationCurve pointingPattern;
+    
+    private HumanBodyBones trackedBone = HumanBodyBones.RightHand;
+    private Vector3 lastPosition;
+    private float gestureTimer;
+    
+    void Update()
+    {
+        DetectGestures();
+    }
+    
+    void DetectGestures()
+    {
+        // This would typically connect to a Unity ML-Agents system
+        // or external gesture recognition system
+    }
+    
+    public bool RecognizeWaveGesture()
+    {
+        // Detect a waving pattern
+        // Implementation would analyze hand movement patterns
+        return false; // Placeholder
+    }
+    
+    public bool RecognizePointingGesture()
+    {
+        // Detect a pointing gesture
+        // Implementation would analyze arm and hand positions
+        return false; // Placeholder
+    }
+}
+```
+
+## VR/AR Integration for HRI
+
+### Virtual Reality Interface
+
+```csharp
+#if UNITY_STANDALONE || UNITY_EDITOR
+using UnityEngine.XR;
+#endif
+
+public class VRHRIInterface : MonoBehaviour
+{
+    [Header("VR Setup")]
+    public Transform vrCameraRig;
+    public Transform leftController;
+    public Transform rightController;
+    
+    [Header("Robot Control Mapping")]
+    public KeyCode moveForwardKey = KeyCode.W;
+    public KeyCode turnLeftKey = KeyCode.A;
+    public KeyCode turnRightKey = KeyCode.D;
+    
+    void Update()
+    {
+        HandleVRInput();
+        UpdateRobotFromVRControls();
+    }
+    
+    void HandleVRInput()
+    {
+        // Handle VR controller inputs
+        if (leftController != null)
+        {
+            // Process left controller input
+            Vector2 leftStick = GetControllerStick(leftController);
+            HandleMovementInput(leftStick);
+        }
+        
+        if (rightController != null)
+        {
+            // Process right controller input
+            Vector2 rightStick = GetControllerStick(rightController);
+            HandleActionInput(rightStick);
+        }
+    }
+    
+    Vector2 GetControllerStick(Transform controller)
+    {
+        // Get controller stick input
+        // In real implementation, connect to actual VR controller input
+        return Vector2.zero;
+    }
+    
+    void HandleMovementInput(Vector2 stickInput)
+    {
+        // Map controller input to robot movement commands
+        // Send via ROS connection to real/simulated robot
+    }
+    
+    void HandleActionInput(Vector2 stickInput)
+    {
+        // Map controller input to robot actions
+    }
+    
+    void UpdateRobotFromVRControls()
+    {
+        // Update robot simulation based on VR operator input
+    }
+}
+```
+
+## Scene Design for HRI Training
+
+### Creating Realistic Environments
+
+```csharp
+using UnityEngine;
+
+public class HRISceneManager : MonoBehaviour
+{
+    [Header("Environment Settings")]
+    public GameObject[] indoorScenes;
+    public GameObject[] outdoorScenes;
+    public GameObject[] socialScenes;
+    
+    [Header("Human Avatars")]
+    public GameObject[] humanAvatars;
+    public int numHumans = 5;
+    
+    [Header("Interaction Props")]
+    public GameObject[] interactiveProps;
+    
+    void Start()
+    {
+        SetupTrainingEnvironment();
+    }
+    
+    void SetupTrainingEnvironment()
+    {
+        // Load appropriate scene based on training objective
+        LoadSceneBasedOnTask();
+        
+        // Spawn human avatars
+        SpawnHumanAvatars();
+        
+        // Place interactive objects
+        PlaceInteractiveProps();
+    }
+    
+    void LoadSceneBasedOnTask()
+    {
+        // Load indoor scene for household tasks
+        // Load outdoor scene for navigation tasks
+        // Load social scene for interaction tasks
+    }
+    
+    void SpawnHumanAvatars()
+    {
+        for (int i = 0; i < numHumans; i++)
+        {
+            int avatarIndex = Random.Range(0, humanAvatars.Length);
+            Vector3 spawnPosition = GetRandomSpawnPosition();
+            
+            GameObject human = Instantiate(humanAvatars[avatarIndex], spawnPosition, Quaternion.identity);
+            
+            // Add random behaviors
+            HumanBehavior behavior = human.AddComponent<RandomHumanBehavior>();
+            behavior.InitializeBehavior();
+        }
+    }
+    
+    Vector3 GetRandomSpawnPosition()
+    {
+        // Return a valid spawn position in the scene
+        return Vector3.zero; // Placeholder
+    }
+    
+    void PlaceInteractiveProps()
+    {
+        foreach (GameObject prop in interactiveProps)
+        {
+            Vector3 propPosition = GetValidPropPosition();
+            Instantiate(prop, propPosition, Quaternion.identity);
+        }
+    }
+    
+    Vector3 GetValidPropPosition()
+    {
+        // Return a valid position for placing interactive objects
+        return Vector3.zero; // Placeholder
+    }
+}
+
+public class RandomHumanBehavior : MonoBehaviour
+{
+    public void InitializeBehavior()
+    {
+        // Set up random walking, social interaction, or other behaviors
+    }
+}
+```
+
+## ML-Agents Integration for HRI Training
+
+Unity's ML-Agents framework can be used to train complex HRI behaviors:
+
+```csharp
+using Unity.MLAgents;
+using Unity.MLAgents.Sensors;
+using Unity.MLAgents.Actuators;
+
+public class HumanoidHRIController : Agent
+{
+    [Header("HRI Settings")]
+    public Transform humanTarget;
+    public float interactionDistance = 2.0f;
+    public float maxSpeed = 1.0f;
+    
+    [Header("Reward Settings")]
+    public float socialReward = 1.0f;
+    public float safetyReward = 0.5f;
+    public float efficiencyReward = 0.3f;
+    
+    private Rigidbody rb;
+    private HumanoidModel model;
+    
+    public override void Initialize()
+    {
+        rb = GetComponent<Rigidbody>();
+        model = GetComponent<HumanoidModel>();
+    }
+    
+    public override void OnEpisodeBegin()
+    {
+        // Reset robot and human positions
+        ResetRobot();
+        ResetHuman();
+    }
+    
+    public override void CollectObservations(VectorSensor sensor)
+    {
+        // Collect observations for ML
+        sensor.AddObservation(transform.position);
+        sensor.AddObservation(humanTarget.position);
+        sensor.AddObservation(transform.forward);
+        sensor.AddObservation(Vector3.Distance(transform.position, humanTarget.position));
+        sensor.AddObservation(GetJointStates());
+    }
+    
+    public override void OnActionReceived(ActionBuffers actions)
+    {
+        // Process actions from ML model
+        float moveX = actions.ContinuousActions[0];
+        float moveZ = actions.ContinuousActions[1];
+        
+        // Move robot
+        Vector3 moveDirection = new Vector3(moveX, 0, moveZ).normalized;
+        rb.velocity = new Vector3(moveDirection.x * maxSpeed, rb.velocity.y, moveDirection.z * maxSpeed);
+        
+        // Process joint commands
+        if (actions.ContinuousActions.Length > 2)
+        {
+            ProcessJointActions(actions.ContinuousActions, 2);
+        }
+        
+        // Calculate rewards
+        CalculateRewards();
+    }
+    
+    public override void Heuristic(in ActionBuffers actionsOut)
+    {
+        // Manual control for testing
+        var continuousActionsOut = actionsOut.ContinuousActions;
+        continuousActionsOut[0] = Input.GetAxis("Horizontal");
+        continuousActionsOut[1] = Input.GetAxis("Vertical");
+    }
+    
+    void ProcessJointActions(float[] actions, int startIndex)
+    {
+        // Process joint-level actions
+        float[] jointValues = new float[actions.Length - startIndex];
+        for (int i = 0; i < jointValues.Length; i++)
+        {
+            jointValues[i] = actions[startIndex + i];
+        }
+        
+        model.SetJointPositions(jointValues);
+    }
+    
+    void CalculateRewards()
+    {
+        float distanceToHuman = Vector3.Distance(transform.position, humanTarget.position);
+        
+        // Reward for approaching human safely
+        if (distanceToHuman < interactionDistance)
+        {
+            SetReward(socialReward);
+        }
+        else
+        {
+            // Small penalty for being too far
+            SetReward(-0.01f);
+        }
+        
+        // Penalty for moving too fast near human (safety)
+        if (distanceToHuman < interactionDistance && rb.velocity.magnitude > maxSpeed * 0.5f)
+        {
+            SetReward(GetReward() - safetyReward * 0.1f);
+        }
+    }
+    
+    void ResetRobot()
+    {
+        // Reset robot position and state
+    }
+    
+    void ResetHuman()
+    {
+        // Reset human target position
+    }
+    
+    float[] GetJointStates()
+    {
+        // Return current joint states for observation
+        return new float[0]; // Placeholder
+    }
+}
+```
+
+## Integration with ROS for Real-Time Control
+
+### Real-Time Communication
+
+```csharp
+using Unity.Robotics.ROSTCPConnector;
+using RosMessageTypes.Sensor;
+using RosMessageTypes.Geometry;
+using RosMessageTypes.Std;
+
+public class UnityROSHRI : MonoBehaviour
+{
+    ROSConnection ros;
+    
+    [Header("ROS Topics")]
+    public string jointStateTopic = "/joint_states";
+    public string cameraImageTopic = "/camera/image_raw";
+    public string imuTopic = "/imu/data";
+    
+    [Header("HRI Control Topics")]
+    public string hriCommandTopic = "/hri/command";
+    public string socialStateTopic = "/social_state";
+    
+    private HumanoidModel robotModel;
+    
+    void Start()
+    {
+        ros = ROSConnection.instance;
+        robotModel = GetComponent<HumanoidModel>();
+        
+        // Subscribe to ROS topics
+        ros.Subscribe<JointStateMsg>(jointStateTopic, JointStateCallback);
+        ros.Subscribe<ImuMsg>(imuTopic, ImuCallback);
+        ros.Subscribe<StringMsg>(hriCommandTopic, HRICommandCallback);
+        
+        // Start publishing loops
+        StartCoroutine(PublishCameraLoop());
+        StartCoroutine(PublishSocialStateLoop());
+    }
+    
+    void JointStateCallback(JointStateMsg jointState)
+    {
+        // Process joint states from ROS
+        float[] positions = new float[jointState.position.Length];
+        for (int i = 0; i < positions.Length; i++)
+        {
+            positions[i] = (float)jointState.position[i];
+        }
+        
+        robotModel.SetJointPositions(positions);
+    }
+    
+    void ImuCallback(ImuMsg imuData)
+    {
+        // Process IMU data to adjust robot orientation
+        // This could be used for balance correction in Unity
+    }
+    
+    void HRICommandCallback(StringMsg command)
+    {
+        // Process HRI commands
+        ProcessHRICommand(command.data);
+    }
+    
+    void ProcessHRICommand(string command)
+    {
+        // Handle various HRI commands
+        switch (command)
+        {
+            case "greet":
+                PlayGreetingAnimation();
+                break;
+            case "follow":
+                StartFollowingBehavior();
+                break;
+            case "stop":
+                StopBehavior();
+                break;
+        }
+    }
+    
+    IEnumerator PublishCameraLoop()
+    {
+        while (true)
+        {
+            // Capture camera image and publish to ROS
+            yield return new WaitForSeconds(1.0f / 30.0f); // 30 FPS
+        }
+    }
+    
+    IEnumerator PublishSocialStateLoop()
+    {
+        while (true)
+        {
+            // Publish social state (detected humans, interaction status, etc.)
+            SocialStateMsg socialState = CreateSocialStateMessage();
+            ros.Publish(socialStateTopic, socialState);
+            
+            yield return new WaitForSeconds(1.0f);
+        }
+    }
+    
+    SocialStateMsg CreateSocialStateMessage()
+    {
+        // Create and return social state message
+        return new SocialStateMsg(); // Placeholder
+    }
+    
+    void PlayGreetingAnimation()
+    {
+        // Play greeting animation sequence
+    }
+    
+    void StartFollowingBehavior()
+    {
+        // Start following behavior
+    }
+    
+    void StopBehavior()
+    {
+        // Stop current behavior
+    }
+}
+```
+
+## Performance Optimization
+
+For complex HRI scenarios, performance is critical:
+
+1. **LOD Systems**: Use Level of Detail for complex models when far from camera
+2. **Occlusion Culling**: Hide objects not visible to camera
+3. **Animation Compression**: Optimize animation data
+4. **LOD for Physics**: Use simplified collision meshes when possible
+5. **Multi-threading**: Use Unity's Job System for parallel processing
+
+## Testing and Validation
+
+### Unit Testing for HRI Systems
+
+```csharp
+#if UNITY_EDITOR
+using NUnit.Framework;
+using UnityEngine.TestTools;
+
+public class HRISystemTests
+{
+    [Test]
+    public void TestRobotHumanDetection()
+    {
+        // Test that robot can detect humans within range
+        GameObject robot = new GameObject();
+        GameObject human = new GameObject();
+        
+        robot.transform.position = Vector3.zero;
+        human.transform.position = new Vector3(1.0f, 0, 0);
+        
+        // Test detection system
+        SocialBehavior behavior = robot.AddComponent<SocialBehavior>();
+        behavior.humanLayer = 1 << human.layer; // Set human layer
+        
+        // Verify detection occurs within range
+        Assert.IsTrue(Vector3.Distance(robot.transform.position, human.transform.position) <= behavior.interactionDistance);
+        
+        GameObject.DestroyImmediate(robot);
+        GameObject.DestroyImmediate(human);
+    }
+    
+    [Test]
+    public void TestGestureRecognition()
+    {
+        // Test gesture recognition system
+        GestureRecognizer recognizer = new GameObject().AddComponent<GestureRecognizer>();
+        
+        // Simulate gesture patterns
+        bool waveDetected = recognizer.RecognizeWaveGesture();
+        bool pointDetected = recognizer.RecognizePointingGesture();
+        
+        // Add assertions based on your implementation
+        // For now, just verify the methods can be called without error
+        Assert.NotNull(recognizer);
+        
+        GameObject.DestroyImmediate(recognizer.gameObject);
+    }
+}
+#endif
+```
+
+## Hands-On Exercise
+
+Create a Unity scene that includes:
+1. A humanoid robot model with basic joint control
+2. A human avatar that can move around the environment
+3. HRI detection and response system
+4. Basic gesture recognition capabilities
+5. ROS communication for controlling the robot from external systems
+
+Test the system by having the human avatar approach the robot and verify that the robot responds appropriately (facing the human, playing a greeting animation, etc.). Use the Unity Robotics Hub to connect with ROS and verify that the robot can receive and execute commands from external controllers.

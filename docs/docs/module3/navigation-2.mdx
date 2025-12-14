@@ -1,0 +1,1081 @@
+---
+sidebar_position: 3
+---
+
+# Navigation 2 (Nav2) for Humanoids
+
+## Introduction to Navigation 2 for Humanoids
+
+Navigation 2 (Nav2) is ROS 2's official navigation framework, designed to provide reliable path planning and execution capabilities for mobile robots. When applied to humanoid robots, Nav2 requires specialized considerations due to the unique kinematics, balance requirements, and locomotion patterns of bipedal systems.
+
+Unlike wheeled robots, humanoid robots face distinct challenges in navigation:
+- Bipedal locomotion constraints
+- Balance and stability requirements
+- Dynamic obstacle avoidance
+- Complex footstep planning
+- Upper body stability during navigation
+
+## Nav2 Architecture Overview
+
+Nav2 follows a behavior tree architecture that allows for flexible and robust navigation:
+
+```
+Action Client (e.g., nav2_msgs/ComputePathToPose) 
+    ↓
+Behavior Tree Navigator
+    ↓
+BT Actions (ComputePath, FollowPath, etc.)
+    ↓
+Controllers and Planners
+    ↓
+System Monitor
+```
+
+### Core Nav2 Components
+
+1. **Planners**: Global and local path planning algorithms
+2. **Controllers**: Local trajectory generation and execution
+3. **Sensors**: Perception integration for obstacle detection
+4. **Recovery Behaviors**: Failure handling strategies
+5. **Lifecycle Manager**: Component state management
+
+## Nav2 Configuration for Humanoids
+
+### Basic Nav2 Launch Configuration
+
+```python
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch_ros.actions import Node
+from launch_ros.substitutions import FindPackageShare
+
+def generate_launch_description():
+    # Launch arguments
+    use_sim_time = LaunchConfiguration('use_sim_time')
+    params_file = LaunchConfiguration('params_file')
+    
+    # Map server (for known map navigation)
+    map_server = Node(
+        package='nav2_map_server',
+        executable='map_server',
+        name='map_server',
+        parameters=[{'use_sim_time': use_sim_time}]
+    )
+    
+    # Local costmap
+    local_costmap = Node(
+        package='nav2_costmap_2d',
+        executable='nav2_costmap_2d',
+        name='local_costmap',
+        parameters=[params_file, {'use_sim_time': use_sim_time}]
+    )
+    
+    # Global costmap
+    global_costmap = Node(
+        package='nav2_costmap_2d',
+        executable='nav2_costmap_2d',
+        name='global_costmap',
+        parameters=[params_file, {'use_sim_time': use_sim_time}]
+    )
+    
+    # Planner server
+    planner_server = Node(
+        package='nav2_planner',
+        executable='planner_server',
+        name='planner_server',
+        parameters=[params_file, {'use_sim_time': use_sim_time}]
+    )
+    
+    # Controller server
+    controller_server = Node(
+        package='nav2_controller',
+        executable='controller_server',
+        name='controller_server',
+        parameters=[params_file, {'use_sim_time': use_sim_time}]
+    )
+    
+    # Behavior server
+    behavior_server = Node(
+        package='nav2_behaviors',
+        executable='behavior_server',
+        name='behavior_server',
+        parameters=[params_file, {'use_sim_time': use_sim_time}]
+    )
+    
+    # Lifecycle manager
+    lifecycle_manager = Node(
+        package='nav2_lifecycle_manager',
+        executable='lifecycle_manager',
+        name='lifecycle_manager',
+        parameters=[{'use_sim_time': use_sim_time},
+                   {'autostart': True},
+                   {'node_names': ['map_server',
+                                  'local_costmap',
+                                  'global_costmap', 
+                                  'planner_server',
+                                  'controller_server',
+                                  'behavior_server']}]
+    )
+    
+    return LaunchDescription([
+        DeclareLaunchArgument(
+            'use_sim_time',
+            default_value='false',
+            description='Use simulation clock if true'
+        ),
+        DeclareLaunchArgument(
+            'params_file',
+            default_value=PathJoinSubstitution([
+                FindPackageShare('humanoid_nav2'),
+                'config',
+                'humanoid_nav2_params.yaml'
+            ]),
+            description='Full path to the ROS2 parameters file to use for all launched nodes'
+        ),
+        map_server,
+        local_costmap,
+        global_costmap,
+        planner_server,
+        controller_server,
+        behavior_server,
+        lifecycle_manager
+    ])
+```
+
+### Humanoid-Specific Nav2 Parameters
+
+Create `config/humanoid_nav2_params.yaml`:
+
+```yaml
+bt_navigator:
+  ros__parameters:
+    use_sim_time: False
+    global_frame: map
+    robot_base_frame: base_link
+    odom_topic: /odom
+    bt_loop_duration: 10
+    default_server_timeout: 20
+    # Specify the path where the behavior tree XML files are located
+    plugin_lib_names:
+    - nav2_compute_path_to_pose_action_bt_node
+    - nav2_follow_path_action_bt_node
+    - nav2_back_up_action_bt_node
+    - nav2_spin_action_bt_node
+    - nav2_wait_action_bt_node
+    - nav2_clear_costmap_service_bt_node
+    - nav2_is_stuck_condition_bt_node
+    - nav2_goal_reached_condition_bt_node
+    - nav2_goal_updated_condition_bt_node
+    - nav2_initial_pose_received_condition_bt_node
+    - nav2_reinitialize_global_localization_service_bt_node
+    - nav2_rate_controller_bt_node
+    - nav2_distance_controller_bt_node
+    - nav2_speed_controller_bt_node
+    - nav2_truncate_path_action_bt_node
+    - nav2_goal_updater_node_bt_node
+    - nav2_recovery_node_bt_node
+    - nav2_pipeline_sequence_bt_node
+    - nav2_round_robin_node_bt_node
+    - nav2_transform_available_condition_bt_node
+    - nav2_time_expired_condition_bt_node
+    - nav2_path_expiring_timer_condition
+    - nav2_distance_traveled_condition_bt_node
+    - nav2_single_trigger_bt_node
+    - nav2_is_battery_low_condition_bt_node
+    - nav2_navigate_through_poses_action_bt_node
+    - nav2_navigate_to_pose_action_bt_node
+    - nav2_remove_passed_goals_action_bt_node
+    - nav2_planner_selector_bt_node
+    - nav2_controller_selector_bt_node
+    - nav2_goal_checker_selector_bt_node
+    - nav2_controller_cancel_bt_node
+    - nav2_path_longer_on_approach_bt_node
+    - nav2_wait_close_to_goal_bt_node
+
+bt_navigator_rclcpp_node:
+  ros__parameters:
+    use_sim_time: False
+
+controller_server:
+  ros__parameters:
+    use_sim_time: False
+    controller_frequency: 20.0
+    min_x_velocity_threshold: 0.001
+    min_y_velocity_threshold: 0.001
+    min_theta_velocity_threshold: 0.001
+    progress_checker_plugin: "progress_checker"
+    goal_checker_plugin: "goal_checker"
+    controller_plugins: ["FollowPath"]
+    
+    # Humanoid-specific controller for bipedal locomotion
+    FollowPath:
+      plugin: "nav2_mppi_controller::MPPIController"
+      time_steps: 50
+      model_dt: 0.05
+      batch_size: 1000
+      vx_std: 0.2
+      vy_std: 0.1
+      wz_std: 0.4
+      vx_max: 0.3
+      vx_min: -0.1
+      vy_max: 0.1
+      wz_max: 0.5
+      sim_vehicle_model: false
+      publish_cost_grid_pc: false
+      transform_tolerance: 0.2
+      frequency: 20.0
+      motion_model: "DiffDrive"
+      reference_frame: "odom"
+      odom_topic: "/odom"
+      goal_tolerance: 1.0
+      xy_goal_tolerance: 0.25
+      yaw_goal_tolerance: 0.25
+      stateful: true
+      critics: ["BaseObstacles", "GoalAngle", "PathAlign", "PathFollow", "PathProgress", "GoalDist", "Oscillation"]
+      
+      BaseObstacles.scale: 0.8
+      GoalAngle.scale: 0.5
+      PathAlign.scale: 1.0
+      PathFollow.scale: 0.8
+      PathProgress.scale: 0.5
+      GoalDist.scale: 1.0
+      Oscillation.scale: 1.0
+      
+      # Humanoid-specific parameters
+      max_linear_speed: 0.5       # m/s (slower for stability)
+      max_angular_speed: 0.5      # rad/s
+      max_footstep_size: 0.3      # m (step size constraint)
+
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      update_frequency: 5.0
+      publish_frequency: 2.0
+      global_frame: odom
+      robot_base_frame: base_link
+      use_sim_time: False
+      rolling_window: true
+      width: 6
+      height: 6
+      resolution: 0.05
+      robot_radius: 0.3  # Humanoid robot radius (0.3m for typical humanoid)
+      plugins: ["voxel_layer", "inflation_layer"]
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        inflation_radius: 0.6  # Larger for humanoid safety
+        cost_scaling_factor: 3.0
+      voxel_layer:
+        plugin: "nav2_costmap_2d::VoxelLayer"
+        enabled: True
+        publish_voxel_map: True
+        origin_z: 0.0
+        z_resolution: 0.2
+        z_voxels: 10
+        max_obstacle_height: 2.0  # Humanoid height consideration
+        mark_threshold: 0
+        observation_sources: scan
+        scan:
+          topic: /humanoid/scan
+          max_obstacle_height: 2.0
+          clearing: True
+          marking: True
+          data_type: "LaserScan"
+          raytrace_max_range: 3.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 2.5
+          obstacle_min_range: 0.0
+      always_send_full_costmap: True
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      update_frequency: 1.0
+      publish_frequency: 0.5
+      global_frame: map
+      robot_base_frame: base_link
+      use_sim_time: False
+      robot_radius: 0.3
+      resolution: 0.05
+      track_unknown_space: true
+      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: True
+        observation_sources: scan
+        scan:
+          topic: /humanoid/scan
+          max_obstacle_height: 2.0
+          clearing: True
+          marking: True
+          data_type: "LaserScan"
+          raytrace_max_range: 3.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 2.5
+          obstacle_min_range: 0.0
+      static_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_subscribe_transient_local: True
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        cost_scaling_factor: 3.0
+        inflation_radius: 0.6
+      always_send_full_costmap: True
+
+planner_server:
+  ros__parameters:
+    expected_planner_frequency: 20.0
+    # Humanoid-specific planners
+    planner_plugins: ["GridBased"]
+    GridBased:
+      plugin: "nav2_navfn_planner::NavfnPlanner"
+      tolerance: 0.5
+      use_astar: false
+      allow_unknown: true
+      # Humanoid-specific parameters
+      smooth_path: true
+      max_iterations: 10000
+      tolerance: 0.5  # Larger tolerance for humanoid navigation
+
+smoother_server:
+  ros__parameters:
+    use_sim_time: False
+    smoother_plugins: ["simple_smoother"]
+    simple_smoother:
+      plugin: "nav2_smoother::SimpleSmoother"
+      tolerance: 1.0e-10
+      max_its: 1000
+      do_refinement: True
+
+behavior_server:
+  ros__parameters:
+    costmap_topic: local_costmap/costmap_raw
+    footprint_topic: local_costmap/published_footprint
+    cycle_frequency: 10.0
+    behavior_plugins: ["spin", "backup", "wait"]
+    spin:
+      plugin: "nav2_behaviors::Spin"
+      spin_dist: 1.57  # 90 degrees in radians
+    backup:
+      plugin: "nav2_behaviors::BackUp"
+      backup_dist: 0.15  # Shorter backup for humanoid
+      backup_speed: 0.05
+    wait:
+      plugin: "nav2_behaviors::Wait"
+      wait_duration: 1s
+```
+
+## Humanoid-Specific Navigation Challenges
+
+### Balance and Stability Constraints
+
+Humanoid robots must maintain balance during navigation, which affects path planning:
+
+```python
+import math
+import numpy as np
+from geometry_msgs.msg import Pose, Point
+from nav2_msgs.action import NavigateToPose
+from rclpy.action import ActionClient
+
+class HumanoidPathValidator:
+    def __init__(self, node):
+        self.node = node
+        self.max_step_height = 0.15  # 15cm steps
+        self.max_step_width = 0.30   # 30cm step width
+        self.max_slope = math.radians(15)  # 15 degrees max incline
+        
+    def validate_path_for_humanoid(self, path):
+        """Validate that a path is feasible for humanoid locomotion"""
+        if len(path.poses) < 2:
+            return True
+            
+        for i in range(1, len(path.poses)):
+            prev_pose = path.poses[i-1]
+            curr_pose = path.poses[i]
+            
+            # Check step size
+            step_dist = self.calculate_distance(prev_pose.pose, curr_pose.pose)
+            if step_dist > self.max_step_width:
+                self.node.get_logger().warn(f'Step too large: {step_dist:.2f}m')
+                return False
+                
+            # Check height difference (step height)
+            height_diff = abs(curr_pose.pose.position.z - prev_pose.pose.position.z)
+            if height_diff > self.max_step_height:
+                self.node.get_logger().warn(f'Step height too large: {height_diff:.2f}m')
+                return False
+        
+        return True
+    
+    def calculate_distance(self, pose1, pose2):
+        """Calculate 2D distance between two poses"""
+        dx = pose2.position.x - pose1.position.x
+        dy = pose2.position.y - pose1.position.y
+        return math.sqrt(dx*dx + dy*dy)
+    
+    def smooth_path_for_humanoid(self, path):
+        """Smooth path with humanoid-specific constraints"""
+        if len(path.poses) < 3:
+            return path
+            
+        # Apply smoothing with constraints
+        smoothed_path = NavPath()
+        smoothed_path.header = path.header
+        
+        # Use spline interpolation for smooth transitions
+        points = [(p.pose.position.x, p.pose.position.y) for p in path.poses]
+        
+        if len(points) >= 3:
+            # Apply smoothing algorithm (simplified)
+            smoothed_poses = self.apply_path_smoothing(points)
+            
+            for i, (x, y) in enumerate(smoothed_poses):
+                new_pose = PoseStamped()
+                new_pose.header = path.header
+                new_pose.pose.position.x = x
+                new_pose.pose.position.y = y
+                new_pose.pose.position.z = path.poses[i].pose.position.z
+                
+                # Maintain orientation smoothness
+                if i < len(path.poses):
+                    new_pose.pose.orientation = path.poses[i].pose.orientation
+                    
+                smoothed_path.poses.append(new_pose)
+        else:
+            smoothed_path = path
+            
+        return smoothed_path
+
+class HumanoidFootstepPlanner:
+    def __init__(self, node):
+        self.node = node
+        self.step_spacing = 0.30  # 30cm between footsteps
+        self.step_width = 0.20    # 20cm between left and right feet
+        self.max_turn_per_step = math.radians(15)  # Max turn per step
+        
+    def generate_footsteps(self, navigation_path):
+        """Generate a sequence of footsteps from navigation path"""
+        footsteps = []
+        
+        if len(navigation_path.poses) < 2:
+            return footsteps
+            
+        # Start with current robot position
+        current_pos = navigation_path.poses[0].pose.position
+        current_yaw = self.extract_yaw_from_quaternion(
+            navigation_path.poses[0].pose.orientation
+        )
+        
+        footsteps.append(self.create_footstep(current_pos, current_yaw, "start"))
+        
+        # Generate footsteps along the path
+        for i in range(1, len(navigation_path.poses)):
+            target_pos = navigation_path.poses[i].pose.position
+            target_yaw = self.extract_yaw_from_quaternion(
+                navigation_path.poses[i].pose.orientation
+            )
+            
+            # Generate intermediate footsteps
+            steps_to_target = self.plan_steps_between_points(
+                current_pos, current_yaw, target_pos, target_yaw
+            )
+            
+            footsteps.extend(steps_to_target)
+            
+            current_pos = target_pos
+            current_yaw = target_yaw
+            
+        return footsteps
+    
+    def plan_steps_between_points(self, start_pos, start_yaw, end_pos, end_yaw):
+        """Plan footsteps between two points"""
+        steps = []
+        
+        # Calculate direction and distance
+        dx = end_pos.x - start_pos.x
+        dy = end_pos.y - start_pos.y
+        distance = math.sqrt(dx*dx + dy*dy)
+        
+        if distance < 0.01:  # Too close
+            return steps
+            
+        # Calculate number of steps needed
+        num_steps = int(distance / self.step_spacing) + 1
+        
+        # Generate steps along the path
+        for i in range(1, num_steps + 1):
+            progress = i / num_steps
+            step_x = start_pos.x + progress * dx
+            step_y = start_pos.y + progress * dy
+            step_z = start_pos.z + progress * (end_pos.z - start_pos.z)
+            
+            # Interpolate orientation
+            step_yaw = start_yaw + progress * (end_yaw - start_yaw)
+            
+            # Alternate between left and right foot
+            foot_type = "left" if (i % 2) == 1 else "right"
+            
+            step = self.create_footstep(
+                Point(x=step_x, y=step_y, z=step_z), 
+                step_yaw, 
+                foot_type
+            )
+            
+            steps.append(step)
+            
+        return steps
+    
+    def create_footstep(self, position, yaw, foot_type):
+        """Create a footstep message"""
+        # This would typically create a custom footstep message
+        # For now, we'll return a basic representation
+        footstep = {
+            'position': position,
+            'yaw': yaw,
+            'foot_type': foot_type,
+            'step_type': 'normal'  # Could be 'normal', 'step_up', 'step_down'
+        }
+        return footstep
+    
+    def extract_yaw_from_quaternion(self, quaternion):
+        """Extract yaw angle from quaternion"""
+        siny_cosp = 2 * (quaternion.w * quaternion.z + quaternion.x * quaternion.y)
+        cosy_cosp = 1 - 2 * (quaternion.y * quaternion.y + quaternion.z * quaternion.z)
+        return math.atan2(siny_cosp, cosy_cosp)
+```
+
+### Humanoid Navigation Controller
+
+```python
+import rclpy
+from rclpy.node import Node
+from geometry_msgs.msg import Twist, PoseStamped
+from nav_msgs.msg import Path
+from sensor_msgs.msg import LaserScan, Imu
+from builtin_interfaces.msg import Duration
+from std_msgs.msg import Header
+import numpy as np
+import math
+
+class HumanoidNavigationController(Node):
+    def __init__(self):
+        super().__init__('humanoid_navigation_controller')
+        
+        # Publishers and subscribers
+        self.cmd_vel_pub = self.create_publisher(Twist, '/humanoid/cmd_vel', 10)
+        self.path_sub = self.create_subscription(Path, '/plan', self.path_callback, 10)
+        self.laser_sub = self.create_subscription(LaserScan, '/humanoid/scan', self.laser_callback, 10)
+        self.imu_sub = self.create_subscription(Imu, '/humanoid/imu/data', self.imu_callback, 10)
+        
+        # Navigation state
+        self.current_path = []
+        self.current_waypoint_idx = 0
+        self.robot_yaw = 0.0
+        self.is_navigating = False
+        
+        # Navigation parameters specific to humanoids
+        self.linear_speed = 0.2  # m/s (slower for stability)
+        self.angular_speed = 0.3  # rad/s
+        self.waypoint_threshold = 0.3  # m
+        self.safety_distance = 0.5  # m
+        self.balance_threshold = 0.3  # rad (max tilt before stopping)
+        
+        # Control loop timer
+        self.control_timer = self.create_timer(0.1, self.navigation_control_loop)  # 10Hz
+        
+        # Obstacle avoidance
+        self.obstacle_detected = False
+        self.safe_to_proceed = True
+        
+    def path_callback(self, msg):
+        """Receive navigation path"""
+        self.current_path = msg.poses
+        self.current_waypoint_idx = 0
+        self.is_navigating = True
+        self.get_logger().info(f'Received path with {len(self.current_path)} waypoints')
+    
+    def laser_callback(self, msg):
+        """Process laser scan data for obstacle detection"""
+        # Check for obstacles in the path
+        obstacle_ranges = []
+        for i, range_val in enumerate(msg.ranges):
+            if 0.1 < range_val < 2.0:  # Valid range
+                angle = msg.angle_min + i * msg.angle_increment
+                # Only consider obstacles in the front arc
+                if -math.pi/4 < angle < math.pi/4:
+                    obstacle_ranges.append(range_val)
+        
+        if obstacle_ranges:
+            nearest_obstacle = min(obstacle_ranges)
+            self.obstacle_detected = nearest_obstacle < self.safety_distance
+            self.safe_to_proceed = nearest_obstacle > self.safety_distance
+        else:
+            self.obstacle_detected = False
+            self.safe_to_proceed = True
+    
+    def imu_callback(self, msg):
+        """Process IMU data for balance monitoring"""
+        # Check if robot is tilted too much
+        orientation = msg.orientation
+        roll, pitch, yaw = self.quaternion_to_euler(
+            orientation.x, orientation.y, orientation.z, orientation.w
+        )
+        
+        self.robot_yaw = yaw
+        tilt_magnitude = math.sqrt(roll*roll + pitch*pitch)
+        
+        if tilt_magnitude > self.balance_threshold:
+            self.stop_navigation()
+            self.get_logger().warn(f'Dangerous tilt detected: {math.degrees(tilt_magnitude):.2f}°')
+    
+    def navigation_control_loop(self):
+        """Main navigation control loop"""
+        if not self.is_navigating or not self.current_path:
+            self.stop_navigation()
+            return
+            
+        if not self.safe_to_proceed:
+            self.stop_navigation()
+            self.get_logger().warn('Navigation paused due to safety concerns')
+            return
+            
+        # Get current robot position (in a real system, this would come from localization)
+        if self.current_waypoint_idx >= len(self.current_path):
+            self.reached_goal()
+            return
+            
+        current_waypoint = self.current_path[self.current_waypoint_idx]
+        
+        # Calculate direction to waypoint
+        robot_x, robot_y = 0.0, 0.0  # In a real system, get from localization
+        target_x = current_waypoint.pose.position.x
+        target_y = current_waypoint.pose.position.y
+        
+        dx = target_x - robot_x
+        dy = target_y - robot_y
+        distance_to_waypoint = math.sqrt(dx*dx + dy*dy)
+        
+        # Check if reached current waypoint
+        if distance_to_waypoint < self.waypoint_threshold:
+            self.current_waypoint_idx += 1
+            if self.current_waypoint_idx >= len(self.current_path):
+                self.reached_goal()
+            return
+        
+        # Calculate heading to waypoint
+        target_heading = math.atan2(dy, dx)
+        heading_error = target_heading - self.robot_yaw
+        heading_error = self.normalize_angle(heading_error)
+        
+        # Create velocity command
+        cmd_vel = Twist()
+        
+        # Linear velocity (slower for humanoid stability)
+        cmd_vel.linear.x = min(self.linear_speed * 0.7, distance_to_waypoint * 0.5)
+        
+        # Angular velocity for heading correction
+        cmd_vel.angular.z = np.clip(heading_error * 1.5, -self.angular_speed, self.angular_speed)
+        
+        # Apply humanoid-specific constraints
+        cmd_vel = self.apply_humanoid_constraints(cmd_vel)
+        
+        # Publish command
+        self.cmd_vel_pub.publish(cmd_vel)
+    
+    def apply_humanoid_constraints(self, cmd_vel):
+        """Apply humanoid-specific movement constraints"""
+        # Limit linear speed for stability
+        max_stable_speed = 0.3  # m/s
+        cmd_vel.linear.x = np.clip(cmd_vel.linear.x, -max_stable_speed, max_stable_speed)
+        
+        # Limit angular speed for stable turning
+        max_angular_speed = 0.4  # rad/s
+        cmd_vel.angular.z = np.clip(cmd_vel.angular.z, -max_angular_speed, max_angular_speed)
+        
+        # Ensure smooth acceleration and deceleration
+        cmd_vel.linear.x *= 0.9  # Apply smoothing factor
+        cmd_vel.angular.z *= 0.9  # Apply smoothing factor
+        
+        return cmd_vel
+    
+    def normalize_angle(self, angle):
+        """Normalize angle to [-π, π]"""
+        while angle > math.pi:
+            angle -= 2.0 * math.pi
+        while angle < -math.pi:
+            angle += 2.0 * math.pi
+        return angle
+    
+    def quaternion_to_euler(self, x, y, z, w):
+        """Convert quaternion to roll, pitch, yaw"""
+        # Roll (x-axis rotation)
+        sinr_cosp = 2 * (w * x + y * z)
+        cosr_cosp = 1 - 2 * (x * x + y * y)
+        roll = math.atan2(sinr_cosp, cosr_cosp)
+        
+        # Pitch (y-axis rotation)
+        sinp = 2 * (w * y - z * x)
+        if abs(sinp) >= 1:
+            pitch = math.copysign(math.pi / 2, sinp)  # Use 90 degrees if out of range
+        else:
+            pitch = math.asin(sinp)
+        
+        # Yaw (z-axis rotation)
+        siny_cosp = 2 * (w * z + x * y)
+        cosy_cosp = 1 - 2 * (y * y + z * z)
+        yaw = math.atan2(siny_cosp, cosy_cosp)
+        
+        return roll, pitch, yaw
+    
+    def stop_navigation(self):
+        """Stop the robot"""
+        cmd_vel = Twist()
+        self.cmd_vel_pub.publish(cmd_vel)
+        self.is_navigating = False
+        self.get_logger().info('Navigation stopped')
+    
+    def reached_goal(self):
+        """Handle goal reached"""
+        cmd_vel = Twist()
+        self.cmd_vel_pub.publish(cmd_vel)
+        self.is_navigating = False
+        self.get_logger().info('Goal reached!')
+```
+
+## Advanced Humanoid Navigation Features
+
+### Footstep Planning Integration
+
+```python
+import numpy as np
+from scipy.spatial.transform import Rotation as R
+from geometry_msgs.msg import Point
+
+class FootstepPlanner:
+    def __init__(self, step_length=0.3, step_width=0.2, max_height=0.1):
+        self.step_length = step_length  # Distance between steps
+        self.step_width = step_width    # Distance between feet
+        self.max_height = max_height    # Maximum step height
+        self.left_support = True        # Which foot is supporting
+        
+    def plan_footsteps(self, path, start_pose):
+        """Plan footsteps to follow navigation path"""
+        footsteps = []
+        
+        # Start with current foot positions based on start_pose
+        left_foot, right_foot = self.get_initial_foot_positions(start_pose)
+        
+        current_left = left_foot
+        current_right = right_foot
+        current_path_idx = 0
+        
+        while current_path_idx < len(path.poses):
+            # Calculate next step position
+            target_pos = path.poses[current_path_idx].pose.position
+            
+            # Plan next step based on support foot
+            if self.left_support:
+                next_right = self.calculate_next_step(current_left, target_pos)
+                footsteps.append(('right', next_right))
+                current_right = next_right
+            else:
+                next_left = self.calculate_next_step(current_right, target_pos)
+                footsteps.append(('left', next_left))
+                current_left = next_left
+                
+            # Switch support foot
+            self.left_support = not self.left_support
+            
+            # Move to next path point based on step frequency
+            current_path_idx += max(1, len(path.poses) // 100)  # Adjust step frequency
+            
+        return footsteps
+    
+    def get_initial_foot_positions(self, start_pose):
+        """Calculate initial left and right foot positions"""
+        # Start with feet at robot center, offset by step_width
+        center_x = start_pose.position.x
+        center_y = start_pose.position.y
+        center_yaw = self.quaternion_to_yaw(start_pose.orientation)
+        
+        # Calculate foot positions based on orientation
+        left_x = center_x - self.step_width/2 * math.sin(center_yaw)
+        left_y = center_y + self.step_width/2 * math.cos(center_yaw)
+        
+        right_x = center_x + self.step_width/2 * math.sin(center_yaw)
+        right_y = center_y - self.step_width/2 * math.cos(center_yaw)
+        
+        left_foot = Point(x=left_x, y=left_y, z=start_pose.position.z)
+        right_foot = Point(x=right_x, y=right_y, z=start_pose.position.z)
+        
+        return left_foot, right_foot
+    
+    def calculate_next_step(self, support_foot, target_pos):
+        """Calculate next step position from support foot to target"""
+        # Calculate vector from support foot to target
+        dx = target_pos.x - support_foot.x
+        dy = target_pos.y - support_foot.y
+        distance = math.sqrt(dx*dx + dy*dy)
+        
+        # Limit step size
+        step_distance = min(distance, self.step_length)
+        
+        # Calculate next step position
+        if distance > 0:
+            next_x = support_foot.x + (dx/distance) * step_distance
+            next_y = support_foot.y + (dy/distance) * step_distance
+        else:
+            next_x = support_foot.x
+            next_y = support_foot.y
+            
+        return Point(x=next_x, y=next_y, z=support_foot.z)
+    
+    def quaternion_to_yaw(self, quaternion):
+        """Convert quaternion to yaw angle"""
+        siny_cosp = 2 * (quaternion.w * quaternion.z + quaternion.x * quaternion.y)
+        cosy_cosp = 1 - 2 * (quaternion.y * quaternion.y + quaternion.z * quaternion.z)
+        return math.atan2(siny_cosp, cosy_cosp)
+```
+
+### Terrain-Adaptive Navigation
+
+```python
+import numpy as np
+from sensor_msgs.msg import PointCloud2
+import sensor_msgs.point_cloud2 as pc2
+
+class TerrainAdaptiveNavigator:
+    def __init__(self, node):
+        self.node = node
+        self.footstep_planner = FootstepPlanner()
+        
+    def analyze_terrain(self, point_cloud_msg):
+        """Analyze terrain from point cloud data"""
+        points = list(pc2.read_points(point_cloud_msg, 
+                                    field_names=("x", "y", "z"), 
+                                    skip_nans=True))
+        
+        if len(points) < 10:
+            return "flat"  # Default if not enough data
+        
+        # Convert to numpy array for analysis
+        xyz_array = np.array(points)
+        
+        # Calculate terrain characteristics
+        z_values = xyz_array[:, 2]
+        height_variance = np.var(z_values)
+        slope = self.calculate_slope(z_values)
+        
+        # Classify terrain type
+        if height_variance < 0.01 and slope < 0.1:
+            return "flat"
+        elif height_variance < 0.05 and slope < 0.3:
+            return "rough"
+        elif height_variance > 0.05 or slope > 0.3:
+            return "obstacle"
+        else:
+            return "flat"
+    
+    def calculate_slope(self, z_values):
+        """Calculate average slope from height data"""
+        # Simplified slope calculation
+        if len(z_values) < 2:
+            return 0.0
+            
+        # Use gradient to find slope
+        z_gradient = np.gradient(z_values)
+        avg_slope = np.mean(np.abs(z_gradient))
+        return avg_slope
+    
+    def adapt_navigation_for_terrain(self, terrain_type, base_path):
+        """Adapt navigation path based on terrain analysis"""
+        if terrain_type == "flat":
+            # Use standard path
+            return base_path
+        elif terrain_type == "rough":
+            # Smooth path more aggressively for rough terrain
+            return self.smooth_path_aggressively(base_path)
+        elif terrain_type == "obstacle":
+            # Regenerate path to go around obstacles
+            return self.replan_around_obstacles(base_path)
+        else:
+            return base_path
+    
+    def smooth_path_aggressively(self, path):
+        """Apply aggressive smoothing for rough terrain"""
+        # Implementation would include more conservative path smoothing
+        return path  # Placeholder
+    
+    def replan_around_obstacles(self, path):
+        """Replan path to avoid obstacles"""
+        # Implementation would include obstacle avoidance algorithms
+        return path  # Placeholder
+```
+
+## Simulation Integration
+
+### Nav2 in Gazebo Simulation
+
+```python
+from launch import LaunchDescription
+from launch.actions import IncludeLaunchDescription, DeclareLaunchArgument
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import PathJoinSubstitution, LaunchConfiguration
+from launch_ros.substitutions import FindPackageShare
+
+def generate_simulation_launch():
+    """Generate launch file for Nav2 in simulation"""
+    
+    use_sim_time = LaunchConfiguration('use_sim_time')
+    
+    return LaunchDescription([
+        DeclareLaunchArgument(
+            'use_sim_time',
+            default_value='true',
+            description='Use simulation (Gazebo) clock if true'
+        ),
+        
+        # Launch Gazebo with robot
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([
+                FindPackageShare('gazebo_ros'),
+                '/launch/gazebo.launch.py'
+            ])
+        ),
+        
+        # Launch robot state publisher
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([
+                FindPackageShare('humanoid_description'),
+                '/launch/robot_state_publisher.launch.py'
+            ]),
+            launch_arguments={
+                'use_sim_time': use_sim_time
+            }.items()
+        ),
+        
+        # Launch Nav2 stack
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource([
+                FindPackageShare('humanoid_nav2'),
+                '/launch/navigation_launch.py'
+            ]),
+            launch_arguments={
+                'use_sim_time': use_sim_time
+            }.items()
+        )
+    ])
+```
+
+## Safety and Recovery Behaviors
+
+### Humanoid-Specific Recovery Behaviors
+
+```python
+class HumanoidRecoveryBehaviors:
+    def __init__(self, node):
+        self.node = node
+        self.balance_monitor = BalanceMonitor(node)
+        
+    def recover_from_stuck(self):
+        """Recovery behavior when robot is stuck"""
+        self.node.get_logger().info('Attempting to recover from stuck condition')
+        
+        # Check if it's safe to move (not tilted too much)
+        if not self.balance_monitor.is_safe_to_move():
+            self.node.get_logger().warn('Robot tilted - cannot execute recovery')
+            return False
+            
+        # Stop current navigation
+        self.stop_navigation()
+        
+        # Execute recovery sequence
+        success = self.execute_backward_recovery()
+        
+        if success:
+            self.resume_navigation()
+        else:
+            self.emergency_stop()
+            
+        return success
+    
+    def execute_backward_recovery(self):
+        """Execute backward recovery movement"""
+        # Move robot backward slowly
+        cmd_vel = Twist()
+        cmd_vel.linear.x = -0.1  # Slow backward movement
+        
+        for i in range(20):  # Move for 2 seconds at 10Hz
+            if not self.balance_monitor.is_safe_to_move():
+                self.stop_navigation()
+                return False
+                
+            self.cmd_vel_pub.publish(cmd_vel)
+            time.sleep(0.1)
+            
+        self.stop_navigation()
+        return True
+    
+    def emergency_stop(self):
+        """Immediate stop for emergency situations"""
+        self.stop_navigation()
+        self.node.get_logger().error('Emergency stop executed - manual intervention required')
+```
+
+## Performance Optimization
+
+### Multi-Threaded Processing
+
+```python
+import threading
+import queue
+from collections import deque
+
+class OptimizedHumanoidNavigator:
+    def __init__(self, node):
+        self.node = node
+        self.path_queue = queue.Queue()
+        self.sensor_queue = queue.Queue()
+        
+        # Start processing threads
+        self.path_processing_thread = threading.Thread(target=self.process_paths)
+        self.sensor_processing_thread = threading.Thread(target=self.process_sensors)
+        
+        self.path_processing_thread.start()
+        self.sensor_processing_thread.start()
+    
+    def process_paths(self):
+        """Process navigation paths in separate thread"""
+        while rclpy.ok():
+            try:
+                path = self.path_queue.get(timeout=0.1)
+                processed_path = self.validate_and_smooth_path(path)
+                # Publish processed path
+            except queue.Empty:
+                continue
+    
+    def process_sensors(self):
+        """Process sensor data in separate thread"""
+        while rclpy.ok():
+            try:
+                sensor_data = self.sensor_queue.get(timeout=0.1)
+                obstacle_info = self.analyze_obstacles(sensor_data)
+                # Update navigation safety status
+            except queue.Empty:
+                continue
+```
+
+## Hands-On Exercise
+
+Implement Nav2 for your humanoid robot by:
+
+1. Creating a Nav2 configuration file specifically tuned for humanoid navigation
+2. Implementing a humanoid-specific path validation algorithm that checks for step size constraints
+3. Creating a footstep planner that generates intermediate steps between navigation waypoints
+4. Setting up obstacle detection using LiDAR or other sensors
+5. Implementing safety checks using IMU data to prevent navigation when robot is unstable
+6. Testing the system in simulation with various terrain types and obstacle configurations
+
+Validate that your humanoid can navigate around obstacles while maintaining balance and following feasible footstep patterns.

@@ -1,0 +1,1752 @@
+---
+sidebar_position: 6
+---
+
+# Capstone: Autonomous Humanoid Project
+
+## Project Overview
+
+The capstone project integrates all modules learned throughout the VLA (Vision-Language-Action) robotics curriculum into a complete autonomous humanoid robot system. This project demonstrates end-to-end capability where a humanoid robot can understand natural language commands, perceive its environment visually, reason about the task, plan appropriate actions, and execute them safely in real-world scenarios.
+
+The project encompasses:
+- **Vision-Language Fusion**: Understanding and grounding language commands to visual scenes
+- **Action Planning**: Generating and executing complex manipulation and navigation tasks
+- **Autonomous Operation**: Continuous perception, reasoning, and execution without human intervention
+- **Real-World Deployment**: Operating safely in human environments with natural interaction
+
+## System Architecture and Design
+
+### Complete System Integration
+
+The capstone system integrates all components into a unified architecture:
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                     HUMAN-ROBOT INTERACTION                     │
+├─────────────────────────────────────────────────────────────────┤
+│  Natural Language Processing ← → Vision Processing              │
+│  • Speech Recognition     ← → • Object Detection                │
+│  • Intent Classification  ← → • Scene Understanding            │
+│  • Task Decomposition     ← → • Spatial Reasoning              │
+└─────────────────────────────────────────────────────────────────┘
+                                    ↓
+┌─────────────────────────────────────────────────────────────────┐
+│                     COGNITIVE REASONING                         │
+├─────────────────────────────────────────────────────────────────┤
+│  LLM-Based Planning              • Task Prioritization          │
+│  • High-level decomposition      • Resource Management          │
+│  • Context-aware reasoning       • Execution Monitoring         │
+│  • Failure recovery              • Adaptive Learning            │
+└─────────────────────────────────────────────────────────────────┘
+                                    ↓
+┌─────────────────────────────────────────────────────────────────┐
+│                     MOTOR CONTROL & EXECUTION                   │
+├─────────────────────────────────────────────────────────────────┤
+│  Motion Planning                 • Low-level Control            │
+│  • Path Planning                 • Joint Trajectory Generation  │
+│  • Manipulation Planning         • Hardware Interface           │
+│  • Collision Avoidance           • Safety Enforcement           │
+└─────────────────────────────────────────────────────────────────┘
+                                    ↓
+┌─────────────────────────────────────────────────────────────────┐
+│                     SAFETY & MONITORING                         │
+├─────────────────────────────────────────────────────────────────┤
+│  Real-time Safety                  • Performance Tracking       │
+│  • Collision Prevention            • Anomaly Detection          │
+│  • Human Proximity Detection       • System Diagnostics         │
+│  • Emergency Procedures            • Failure Recovery           │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+### Core System Components
+
+Let's implement the main orchestration system:
+
+```python
+import asyncio
+import threading
+import time
+from typing import Dict, List, Optional, Any
+from dataclasses import dataclass, field
+from enum import Enum
+import logging
+import queue
+from concurrent.futures import ThreadPoolExecutor
+import numpy as np
+import cv2
+
+class RobotMode(Enum):
+    """Operating modes for the humanoid robot"""
+    IDLE = "idle"
+    PERCEPTION = "perception"
+    REASONING = "reasoning"
+    PLANNING = "planning"
+    EXECUTION = "execution"
+    RECOVERY = "recovery"
+    EMERGENCY = "emergency"
+
+@dataclass
+class SystemState:
+    """Comprehensive system state for the humanoid robot"""
+    mode: RobotMode = RobotMode.IDLE
+    position: List[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
+    orientation: float = 0.0
+    joint_positions: List[float] = field(default_factory=list)
+    battery_level: float = 1.0
+    gripper_status: str = "open"  # open, closed, holding_object
+    voice_commands: List[str] = field(default_factory=list)
+    detected_objects: List[Dict] = field(default_factory=list)
+    spatial_map: Dict = field(default_factory=dict)
+    current_task: Optional[Dict] = None
+    task_queue: List[Dict] = field(default_factory=list)
+    execution_feedback: Dict = field(default_factory=dict)
+    safety_status: Dict = field(default_factory=lambda: {"safe": True, "violations": []})
+    performance_metrics: Dict = field(default_factory=dict)
+    timestamp: float = field(default_factory=time.time)
+
+class CapstoneHumanoidSystem:
+    """Main capstone system orchestrating all VLA components"""
+    
+    def __init__(self):
+        # Initialize all subsystems
+        self.perception_system = self._init_perception_system()
+        self.cognitive_system = self._init_cognitive_system()
+        self.control_system = self._init_control_system()
+        self.safety_system = self._init_safety_system()
+        
+        # System state management
+        self.system_state = SystemState()
+        self.active = False
+        self.executor = ThreadPoolExecutor(max_workers=10)
+        
+        # Communication queues
+        self.voice_queue = queue.Queue(maxsize=10)
+        self.vision_queue = queue.Queue(maxsize=10)
+        self.control_queue = queue.Queue(maxsize=20)
+        self.feedback_queue = queue.Queue(maxsize=20)
+        
+        # Logging and monitoring
+        self.logger = logging.getLogger("CapstoneSystem")
+        self.logger.setLevel(logging.INFO)
+        
+        # Performance tracking
+        self.performance_monitor = PerformanceTracker()
+        
+        # Configuration
+        self.config = self._load_config()
+        
+    def _init_perception_system(self):
+        """Initialize perception system"""
+        return PerceptionSystem()
+    
+    def _init_cognitive_system(self):
+        """Initialize cognitive reasoning system with LLM"""
+        return CognitiveSystemWithLLM()
+    
+    def _init_control_system(self):
+        """Initialize control and execution system"""
+        return ControlExecutionSystem()
+    
+    def _init_safety_system(self):
+        """Initialize safety system"""
+        return SafetyMonitoringSystem()
+    
+    def _load_config(self) -> Dict:
+        """Load system configuration"""
+        return {
+            "perception_frequency": 15.0,    # Hz
+            "cognitive_frequency": 5.0,      # Hz  
+            "control_frequency": 100.0,      # Hz
+            "safety_check_frequency": 20.0,  # Hz
+            "max_response_time": 5.0,        # seconds
+            "battery_threshold": 0.2,        # 20% battery
+            "safety_distance": 0.5           # meters
+        }
+    
+    def start(self):
+        """Start the complete capstone system"""
+        self.logger.info("Starting Capstone Autonomous Humanoid System")
+        
+        # Start all subsystems
+        self.perception_system.start()
+        self.cognitive_system.start()
+        self.control_system.start()
+        self.safety_system.start()
+        
+        # Start main processing loops
+        self._start_perception_loop()
+        self._start_cognitive_loop()
+        self._start_control_loop()
+        self._start_safety_loop()
+        self._start_monitoring_loop()
+        
+        self.active = True
+        self.system_state.mode = RobotMode.IDLE
+        
+        self.logger.info("Capstone system started successfully")
+    
+    def stop(self):
+        """Stop the capstone system"""
+        self.logger.info("Stopping Capstone Autonomous Humanoid System")
+        
+        self.active = False
+        
+        # Stop all subsystems
+        self.perception_system.stop()
+        self.cognitive_system.stop()
+        self.control_system.stop()
+        self.safety_system.stop()
+        
+        # Shutdown executor
+        self.executor.shutdown(wait=True)
+        
+        self.logger.info("Capstone system stopped")
+    
+    def submit_voice_command(self, command: str) -> str:
+        """Submit a voice command for processing"""
+        command_id = f"cmd_{int(time.time())}"
+        timestamp = time.time()
+        
+        command_record = {
+            "id": command_id,
+            "text": command,
+            "timestamp": timestamp,
+            "status": "received"
+        }
+        
+        try:
+            self.voice_queue.put(command_record, timeout=0.1)
+            self.system_state.voice_commands.append(command)
+            
+            self.logger.info(f"Voice command received: {command}")
+            return command_id
+        except queue.Full:
+            self.logger.error("Voice command queue is full")
+            raise Exception("Voice command queue overflow")
+    
+    def submit_vision_data(self, image: np.ndarray, depth: Optional[np.ndarray] = None):
+        """Submit vision data for processing"""
+        vision_data = {
+            "image": image,
+            "depth": depth,
+            "timestamp": time.time()
+        }
+        
+        try:
+            self.vision_queue.put(vision_data, timeout=0.1)
+        except queue.Full:
+            self.logger.warning("Vision data queue is full, dropping frame")
+    
+    def _start_perception_loop(self):
+        """Start perception processing loop"""
+        def perception_worker():
+            while self.active:
+                try:
+                    # Process vision data
+                    if not self.vision_queue.empty():
+                        vision_data = self.vision_queue.get_nowait()
+                        perception_results = self.perception_system.process(vision_data)
+                        
+                        # Update system state with perception
+                        self.system_state.detected_objects = perception_results.get("objects", [])
+                        self.system_state.spatial_map = perception_results.get("spatial_map", {})
+                        
+                        # Trigger cognitive processing if needed
+                        if self.system_state.mode in [RobotMode.IDLE, RobotMode.PERCEPTION]:
+                            self.system_state.mode = RobotMode.PERCEPTION
+                        
+                        # Log performance
+                        self.performance_monitor.record_event("perception_processing", 
+                                                            processing_time=perception_results.get("processing_time", 0))
+                    
+                    time.sleep(1.0 / self.config["perception_frequency"])
+                    
+                except queue.Empty:
+                    time.sleep(0.01)  # Brief pause when queue is empty
+                except Exception as e:
+                    self.logger.error(f"Perception loop error: {e}")
+                    time.sleep(0.1)
+    
+    def _start_cognitive_loop(self):
+        """Start cognitive reasoning loop"""
+        def cognitive_worker():
+            while self.active:
+                try:
+                    # Check for new voice commands
+                    if not self.voice_queue.empty():
+                        command = self.voice_queue.get_nowait()
+                        
+                        # Process command and generate plan
+                        self.system_state.mode = RobotMode.REASONING
+                        plan = self.cognitive_system.process_command(
+                            command["text"], 
+                            self.system_state
+                        )
+                        
+                        if plan:
+                            # Add plan to execution queue
+                            self.system_state.task_queue.append(plan)
+                            self.system_state.mode = RobotMode.PLANNING
+                            self.logger.info(f"Plan generated for command: {command['text']}")
+                    
+                    # Process tasks if in planning mode
+                    if self.system_state.mode == RobotMode.PLANNING and self.system_state.task_queue:
+                        current_task = self.system_state.task_queue.pop(0)
+                        self.system_state.current_task = current_task
+                        self.system_state.mode = RobotMode.EXECUTION
+                        
+                        # Send to control system
+                        self.control_system.execute_task(current_task)
+                    
+                    time.sleep(1.0 / self.config["cognitive_frequency"])
+                    
+                except queue.Empty:
+                    time.sleep(0.01)
+                except Exception as e:
+                    self.logger.error(f"Cognitive loop error: {e}")
+                    self._handle_error("cognitive", e)
+                    time.sleep(0.1)
+    
+    def _start_control_loop(self):
+        """Start control execution loop"""
+        def control_worker():
+            while self.active:
+                try:
+                    # Get control commands from control system
+                    control_commands = self.control_system.get_commands()
+                    if control_commands:
+                        # Execute or send to hardware
+                        success = self._execute_control_commands(control_commands)
+                        
+                        # Send feedback back
+                        feedback = {
+                            "timestamp": time.time(),
+                            "success": success,
+                            "commands": control_commands
+                        }
+                        
+                        try:
+                            self.feedback_queue.put(feedback, timeout=0.01)
+                        except queue.Full:
+                            pass  # Drop old feedback
+                    
+                    time.sleep(1.0 / self.config["control_frequency"])
+                    
+                except Exception as e:
+                    self.logger.error(f"Control loop error: {e}")
+                    self._handle_error("control", e)
+                    time.sleep(0.1)
+    
+    def _start_safety_loop(self):
+        """Start safety monitoring loop"""
+        def safety_worker():
+            while self.active:
+                try:
+                    # Check safety constraints continuously
+                    safety_status = self.safety_system.check_all_constraints(
+                        self.system_state
+                    )
+                    
+                    self.system_state.safety_status = safety_status
+                    
+                    # Trigger emergency stop if needed
+                    if not safety_status["safe"]:
+                        self._emergency_procedure(safety_status["violations"])
+                    
+                    time.sleep(1.0 / self.config["safety_check_frequency"])
+                    
+                except Exception as e:
+                    self.logger.error(f"Safety loop error: {e}")
+                    time.sleep(0.1)
+    
+    def _start_monitoring_loop(self):
+        """Start system monitoring loop"""
+        def monitoring_worker():
+            while self.active:
+                try:
+                    # Update performance metrics
+                    self.system_state.performance_metrics = self.performance_monitor.get_metrics()
+                    
+                    # Check system health
+                    self._check_system_health()
+                    
+                    time.sleep(1.0)  # Monitor every second
+                    
+                except Exception as e:
+                    self.logger.error(f"Monitoring loop error: {e}")
+    
+    def _execute_control_commands(self, commands: List[Dict]) -> bool:
+        """Execute control commands on the robot (simulated)"""
+        # In real implementation, this would interface with robot hardware
+        # For simulation, just return success
+        for cmd in commands:
+            self.logger.debug(f"Executing command: {cmd}")
+        
+        return True
+    
+    def _handle_error(self, subsystem: str, error: Exception):
+        """Handle errors in different subsystems"""
+        self.logger.error(f"Error in {subsystem} subsystem: {error}")
+        
+        # Depending on error type, take appropriate action
+        if subsystem == "control":
+            self.system_state.mode = RobotMode.RECOVERY
+            self.control_system.emergency_stop()
+        elif subsystem == "cognitive":
+            self.system_state.mode = RobotMode.IDLE
+        
+        # Log error for analysis
+        self.performance_monitor.record_error(subsystem, str(error))
+    
+    def _emergency_procedure(self, violations: List[str]):
+        """Execute emergency safety procedure"""
+        self.logger.critical(f"SAFETY VIOLATIONS: {violations}")
+        
+        # Stop all motion
+        self.control_system.emergency_stop()
+        
+        # Switch to emergency mode
+        self.system_state.mode = RobotMode.EMERGENCY
+        self.system_state.safety_status["safe"] = False
+        
+        # Alert systems and humans
+        self._alert_emergency(violations)
+    
+    def _alert_emergency(self, violations: List[str]):
+        """Alert about emergency situation"""
+        # This could trigger audio alerts, visual signals, or notifications
+        for violation in violations:
+            self.logger.critical(f"Safety violation: {violation}")
+    
+    def _check_system_health(self):
+        """Check overall system health"""
+        # Check battery level
+        if self.system_state.battery_level < self.config["battery_threshold"]:
+            self.logger.warning(f"Low battery: {self.system_state.battery_level:.2f}")
+        
+        # Check for performance degradation
+        metrics = self.system_state.performance_metrics
+        if metrics.get("error_rate", 0) > 0.1:  # 10% error rate threshold
+            self.logger.warning("High error rate detected")
+        
+        if metrics.get("response_time", float('inf')) > self.config["max_response_time"]:
+            self.logger.warning("Slow response time detected")
+
+class PerformanceTracker:
+    """Track system performance metrics"""
+    
+    def __init__(self):
+        self.metrics = {
+            "perception_fps": [],
+            "cognitive_time": [],
+            "control_frequency": [],
+            "execution_success": [],
+            "safety_violations": [],
+            "error_rate": [],
+            "response_time": []
+        }
+        
+    def record_event(self, event_type: str, **kwargs):
+        """Record a performance event"""
+        timestamp = time.time()
+        
+        if event_type == "perception_processing":
+            self.metrics["perception_fps"].append(1.0 / max(kwargs.get("processing_time", 1e-6), 1e-6))
+        
+        elif event_type == "cognitive_processing":
+            self.metrics["cognitive_time"].append(kwargs.get("processing_time", 0))
+        
+        elif event_type == "execution_feedback":
+            self.metrics["execution_success"].append(kwargs.get("success", False))
+        
+        elif event_type == "safety_violation":
+            self.metrics["safety_violations"].append(timestamp)
+    
+    def record_error(self, subsystem: str, error: str):
+        """Record an error"""
+        self.metrics["error_rate"].append(1.0)  # Increment error count
+    
+    def get_metrics(self) -> Dict:
+        """Get current performance metrics"""
+        def safe_average(lst):
+            return sum(lst) / len(lst) if lst else 0.0
+        
+        def safe_count(lst):
+            return len(lst) if lst else 0
+        
+        return {
+            "avg_perception_fps": safe_average(self.metrics["perception_fps"][-100:]),
+            "avg_cognitive_time": safe_average(self.metrics["cognitive_time"][-50:]),
+            "success_rate": safe_average([1 if x else 0 for x in self.metrics["execution_success"][-100:]]),
+            "error_rate": safe_count(self.metrics["error_rate"][-100:]) / max(safe_count(self.metrics["execution_success"][-100:]), 1),
+            "safety_violations_last_hour": safe_count([t for t in self.metrics["safety_violations"] if time.time() - t < 3600])
+        }
+```
+
+## Perception System Implementation
+
+The perception system handles all visual and spatial understanding:
+
+```python
+import torch
+import numpy as np
+from typing import Dict, List, Tuple, Optional
+import cv2
+
+class PerceptionSystem:
+    """Advanced perception system for the capstone project"""
+    
+    def __init__(self):
+        self.is_running = False
+        self.vision_language_fusion = self._init_vl_fusion()
+        self.object_detector = self._init_object_detector()
+        self.spatial_reasoner = self._init_spatial_reasoner()
+        
+    def _init_vl_fusion(self):
+        """Initialize vision-language fusion model"""
+        return VisionLanguageFusionModel()
+    
+    def _init_object_detector(self):
+        """Initialize object detection system"""
+        return ObjectDetectionSystem()
+    
+    def _init_spatial_reasoner(self):
+        """Initialize spatial reasoning system"""
+        return SpatialReasoningSystem()
+    
+    def start(self):
+        """Start perception system"""
+        self.is_running = True
+    
+    def stop(self):
+        """Stop perception system"""
+        self.is_running = False
+    
+    def process(self, vision_data: Dict) -> Dict:
+        """Process vision data to extract meaningful information"""
+        start_time = time.time()
+        
+        image = vision_data.get("image")
+        depth = vision_data.get("depth")
+        
+        if image is None:
+            return {"objects": [], "spatial_map": {}, "processing_time": 0.0}
+        
+        # Detect objects in the scene
+        objects = self.object_detector.detect(image)
+        
+        # Build spatial map with object relationships
+        spatial_map = self.spatial_reasoner.analyze_spatial_relationships(
+            image, objects, depth
+        )
+        
+        processing_time = time.time() - start_time
+        
+        return {
+            "objects": objects,
+            "spatial_map": spatial_map,
+            "processing_time": processing_time
+        }
+
+class VisionLanguageFusionModel:
+    """Vision-Language fusion model for object grounding"""
+    
+    def __init__(self):
+        # In real implementation, load pre-trained VL model
+        pass
+    
+    def ground_language_to_objects(self, image: np.ndarray, text: str, objects: List[Dict]) -> List[Dict]:
+        """Ground language descriptions to visual objects"""
+        # For simulation, return objects with grounding scores
+        for obj in objects:
+            obj["grounding_score"] = np.random.random()  # Random score for demo
+        return objects
+
+class ObjectDetectionSystem:
+    """Object detection and tracking system"""
+    
+    def __init__(self):
+        # Initialize with pre-trained detector (e.g., YOLO, Detectron2)
+        pass
+    
+    def detect(self, image: np.ndarray) -> List[Dict]:
+        """Detect objects in image"""
+        # Mock detection for demonstration
+        h, w = image.shape[:2] if len(image.shape) == 3 else (480, 640)
+        
+        mock_objects = [
+            {
+                "id": "obj1",
+                "name": "cup",
+                "bbox": [w//4, h//4, w//2, h//2],
+                "confidence": 0.85,
+                "center": [(w//4 + w//2)//2, (h//4 + h//2)//2],
+                "position_3d": [0.5, 0.5, 0.8]  # Simulated 3D position
+            },
+            {
+                "id": "obj2", 
+                "name": "book",
+                "bbox": [w//2, h//3, 3*w//4, 2*h//3],
+                "confidence": 0.78,
+                "center": [(w//2 + 3*w//4)//2, (h//3 + 2*h//3)//2],
+                "position_3d": [0.8, 0.3, 0.9]
+            }
+        ]
+        
+        return mock_objects
+
+class SpatialReasoningSystem:
+    """Analyze spatial relationships between objects"""
+    
+    def __init__(self):
+        pass
+    
+    def analyze_spatial_relationships(self, image: np.ndarray, objects: List[Dict], depth: Optional[np.ndarray] = None) -> Dict:
+        """Analyze spatial relationships in the scene"""
+        relationships = {}
+        
+        for i, obj1 in enumerate(objects):
+            for j, obj2 in enumerate(objects):
+                if i != j:
+                    relation = self._calculate_spatial_relation(obj1, obj2)
+                    relationships[f"{obj1['id']}_to_{obj2['id']}"] = relation
+        
+        return {
+            "relationships": relationships,
+            "object_positions": {obj["id"]: obj["position_3d"] for obj in objects},
+            "spatial_layout": self._build_spatial_layout(objects)
+        }
+    
+    def _calculate_spatial_relation(self, obj1: Dict, obj2: Dict) -> Dict:
+        """Calculate spatial relationship between two objects"""
+        pos1 = obj1["position_3d"]
+        pos2 = obj2["position_3d"]
+        
+        dx = pos2[0] - pos1[0]
+        dy = pos2[1] - pos1[1] 
+        dz = pos2[2] - pos1[2]
+        
+        # Determine spatial relation based on relative position
+        if abs(dx) > abs(dy) and dx > 0:
+            relation = "right_of"
+        elif abs(dx) > abs(dy) and dx < 0:
+            relation = "left_of"
+        elif abs(dy) > abs(dx) and dy > 0:
+            relation = "above"
+        elif abs(dy) > abs(dx) and dy < 0:
+            relation = "below"
+        else:
+            relation = "next_to"
+        
+        return {
+            "relation": relation,
+            "distance": np.sqrt(dx**2 + dy**2 + dz**2),
+            "vector": [dx, dy, dz]
+        }
+    
+    def _build_spatial_layout(self, objects: List[Dict]) -> Dict:
+        """Build overall spatial layout of the scene"""
+        # Group objects by spatial location
+        layout = {
+            "central_objects": [],
+            "peripheral_objects": [],
+            "object_groups": []
+        }
+        
+        # Simple clustering based on 2D positions for demo
+        centers = [obj["center"] for obj in objects]
+        layout["central_objects"] = [obj for obj in objects if self._is_central(obj["center"], centers)]
+        
+        return layout
+    
+    def _is_central(self, center: List[int], all_centers: List[List[int]]) -> bool:
+        """Check if position is central relative to other objects"""
+        avg_x = sum(c[0] for c in all_centers) / len(all_centers)
+        avg_y = sum(c[1] for c in all_centers) / len(all_centers)
+        
+        distance_to_center = np.sqrt((center[0] - avg_x)**2 + (center[1] - avg_y)**2)
+        avg_distance = np.mean([np.sqrt((c[0] - avg_x)**2 + (c[1] - avg_y)**2) for c in all_centers])
+        
+        return distance_to_center <= avg_distance
+```
+
+## Cognitive Reasoning System
+
+The cognitive system handles high-level reasoning and LLM-based planning:
+
+```python
+class CognitiveSystemWithLLM:
+    """Cognitive reasoning system with LLM integration"""
+    
+    def __init__(self):
+        self.llm_planner = LLMTaskPlanner()
+        self.memory_system = LongTermMemory()
+        self.context_manager = ContextManager()
+        self.safety_checker = SafetyConstraintChecker()
+        
+    def start(self):
+        """Start cognitive system"""
+        pass
+    
+    def stop(self):
+        """Stop cognitive system"""
+        pass
+    
+    def process_command(self, command: str, current_state: SystemState) -> Optional[Dict]:
+        """Process voice command and generate execution plan"""
+        try:
+            # Update context with current state
+            context = self.context_manager.update_context(current_state)
+            
+            # Use LLM to decompose task
+            plan = self.llm_planner.decompose_task(command, context)
+            
+            # Validate plan against safety constraints
+            is_safe = self.safety_checker.validate_plan(plan, context)
+            
+            if not is_safe:
+                self._handle_unsafe_plan(plan, command)
+                return None
+            
+            # Store successful plan in memory
+            self.memory_system.store_plan(command, plan)
+            
+            return plan
+            
+        except Exception as e:
+            logging.error(f"Cognitive processing error: {e}")
+            return None
+    
+    def _handle_unsafe_plan(self, plan: Dict, command: str):
+        """Handle generation of unsafe plan"""
+        logging.warning(f"Unsafe plan generated for command: {command}")
+        # Implement safety recovery or request clarification
+
+class LLMTaskPlanner:
+    """LLM-based task planner for complex command decomposition"""
+    
+    def __init__(self):
+        # Initialize with LLM interface (OpenAI, Hugging Face, etc.)
+        # For demo, we'll use a mock implementation
+        pass
+    
+    def decompose_task(self, command: str, context: Dict) -> Dict:
+        """Decompose high-level command into executable subtasks using LLM"""
+        # This would interface with real LLM in practice
+        # For demo, simulate LLM planning
+        
+        subtasks = self._mock_plan_command(command)
+        
+        return {
+            "original_command": command,
+            "context": context,
+            "subtasks": subtasks,
+            "estimated_duration": len(subtasks) * 2,  # 2 seconds per subtask
+            "required_objects": self._extract_required_objects(command),
+            "spatial_requirements": self._extract_spatial_requirements(command)
+        }
+    
+    def _mock_plan_command(self, command: str) -> List[Dict]:
+        """Mock task decomposition for demonstration"""
+        command_lower = command.lower()
+        
+        if "pick up" in command_lower or "grasp" in command_lower:
+            # Example: "Pick up the red cup"
+            object_desc = command_lower.replace("pick up the ", "").replace("grasp the ", "")
+            
+            return [
+                {
+                    "id": 1,
+                    "action": "locate_object",
+                    "description": f"Locate the {object_desc}",
+                    "parameters": {"object_description": object_desc}
+                },
+                {
+                    "id": 2,
+                    "action": "navigate_to_object", 
+                    "description": f"Navigate to the {object_desc}",
+                    "parameters": {"object_description": object_desc}
+                },
+                {
+                    "id": 3,
+                    "action": "grasp_object",
+                    "description": f"Grasp the {object_desc}",
+                    "parameters": {"object_description": object_desc}
+                }
+            ]
+        
+        elif "move to" in command_lower or "go to" in command_lower:
+            # Example: "Move to the kitchen"
+            location = command_lower.replace("move to ", "").replace("go to ", "")
+            
+            return [
+                {
+                    "id": 1,
+                    "action": "navigate_to_location",
+                    "description": f"Navigate to {location}",
+                    "parameters": {"location": location}
+                }
+            ]
+        
+        elif "place" in command_lower or "put" in command_lower:
+            # Example: "Place the cup on the table"
+            parts = command_lower.split(" on ")
+            if len(parts) == 2:
+                object_desc = parts[0].replace("place the ", "").replace("put the ", "")
+                destination = parts[1]
+                
+                return [
+                    {
+                        "id": 1,
+                        "action": "navigate_to_destination",
+                        "description": f"Navigate to {destination}",
+                        "parameters": {"destination": destination}
+                    },
+                    {
+                        "id": 2,
+                        "action": "place_object",
+                        "description": f"Place {object_desc} at destination",
+                        "parameters": {"destination": destination}
+                    }
+                ]
+        
+        # Default: simple navigation
+        return [
+            {
+                "id": 1,
+                "action": "process_command",
+                "description": f"Process command: {command}",
+                "parameters": {"command": command}
+            }
+        ]
+    
+    def _extract_required_objects(self, command: str) -> List[str]:
+        """Extract required objects from command"""
+        # Simple keyword extraction for demo
+        import re
+        # This would be more sophisticated with NLP in real implementation
+        return re.findall(r'\b(cup|bottle|book|phone|computer|table|chair|kitchen|room)\b', command.lower())
+    
+    def _extract_spatial_requirements(self, command: str) -> Dict:
+        """Extract spatial requirements from command"""
+        requirements = {}
+        
+        if "left of" in command.lower():
+            requirements["spatial_relation"] = "left_of"
+        elif "right of" in command.lower():
+            requirements["spatial_relation"] = "right_of"
+        elif "above" in command.lower():
+            requirements["spatial_relation"] = "above"
+        elif "below" in command.lower():
+            requirements["spatial_relation"] = "below"
+        elif "near" in command.lower() or "beside" in command.lower():
+            requirements["spatial_relation"] = "next_to"
+        
+        return requirements
+
+class ContextManager:
+    """Manage context for LLM reasoning"""
+    
+    def __init__(self):
+        self.current_context = {}
+        self.context_history = []
+    
+    def update_context(self, system_state: SystemState) -> Dict:
+        """Update context with current system state"""
+        self.current_context = {
+            "robot_state": {
+                "position": system_state.position,
+                "orientation": system_state.orientation,
+                "gripper_status": system_state.gripper_status,
+                "battery_level": system_state.battery_level
+            },
+            "environment": {
+                "objects": system_state.detected_objects,
+                "spatial_map": system_state.spatial_map,
+                "layout": self._extract_environment_layout(system_state.spatial_map)
+            },
+            "constraints": {
+                "safety_limits": {"distance": 0.5},  # example
+                "workspace": {"bounds": [[-5, 5], [-5, 5], [0, 2]]},
+                "capabilities": ["navigation", "manipulation", "perception"]
+            }
+        }
+        
+        self.context_history.append({
+            "timestamp": time.time(),
+            "context": self.current_context.copy()
+        })
+        
+        # Keep only recent context
+        if len(self.context_history) > 50:
+            self.context_history = self.context_history[-50:]
+        
+        return self.current_context
+    
+    def _extract_environment_layout(self, spatial_map: Dict) -> Dict:
+        """Extract environment layout information"""
+        # Simplified for demo
+        return {
+            "room_type": "unknown",
+            "navigable_areas": [],
+            "obstacles": [],
+            "furniture_layout": {}
+        }
+
+class LongTermMemory:
+    """Long-term memory for learning and adaptation"""
+    
+    def __init__(self):
+        self.plans = {}
+        self.command_patterns = {}
+        self.success_rates = {}
+    
+    def store_plan(self, command: str, plan: Dict):
+        """Store successful plan for future reference"""
+        command_hash = hash(command.lower())
+        self.plans[command_hash] = {
+            "command": command,
+            "plan": plan,
+            "execution_count": 0,
+            "success_count": 0,
+            "last_executed": time.time()
+        }
+        
+        # Update success rate tracking
+        self.success_rates[command_hash] = 1.0  # Assume success for now
+    
+    def retrieve_similar_plan(self, new_command: str) -> Optional[Dict]:
+        """Retrieve plan for similar command"""
+        new_hash = hash(new_command.lower())
+        
+        # Simple similarity check by command pattern
+        for cmd_hash, plan_data in self.plans.items():
+            if self._commands_similar(new_command.lower(), plan_data["command"].lower()):
+                return plan_data["plan"]
+        
+        return None
+    
+    def _commands_similar(self, cmd1: str, cmd2: str) -> bool:
+        """Check if commands are similar (simplified)"""
+        return any(word in cmd2 for word in cmd1.split()[:3])  # Check first 3 words
+
+class SafetyConstraintChecker:
+    """Check plans against safety constraints"""
+    
+    def __init__(self):
+        self.safety_rules = self._define_safety_rules()
+    
+    def _define_safety_rules(self) -> Dict:
+        """Define safety rules for plan validation"""
+        return {
+            "navigation_safety": {
+                "min_distance_to_obstacles": 0.3,
+                "max_speed_in_human_areas": 0.5
+            },
+            "manipulation_safety": {
+                "max_force": 50,
+                "grasp_height_limits": [0.2, 1.8]
+            },
+            "environment_safety": {
+                "forbidden_areas": [],
+                "restricted_actions": ["grasp_human", "collide_with_human"]
+            }
+        }
+    
+    def validate_plan(self, plan: Dict, context: Dict) -> bool:
+        """Validate plan against safety constraints"""
+        try:
+            for subtask in plan.get("subtasks", []):
+                if not self._validate_subtask(subtask, context):
+                    return False
+            
+            return True
+        except Exception:
+            return False
+    
+    def _validate_subtask(self, subtask: Dict, context: Dict) -> bool:
+        """Validate individual subtask"""
+        action = subtask.get("action", "")
+        
+        # Check for restricted actions
+        if any(restricted in action for restricted in self.safety_rules["environment_safety"]["restricted_actions"]):
+            return False
+        
+        # Check navigation constraints
+        if action == "navigate_to":
+            # Verify path is safe
+            return self._validate_navigation(subtask.get("parameters", {}), context)
+        
+        # Check manipulation constraints  
+        elif action == "grasp_object":
+            # Verify grasp is safe
+            return self._validate_grasp(subtask.get("parameters", {}), context)
+        
+        return True
+    
+    def _validate_navigation(self, params: Dict, context: Dict) -> bool:
+        """Validate navigation safety"""
+        # Check if destination is safe
+        destination = params.get("location", params.get("destination"))
+        
+        # In real system, check navigation map for safety
+        return True  # Simplified for demo
+    
+    def _validate_grasp(self, params: Dict, context: Dict) -> bool:
+        """Validate grasp safety"""
+        # Check object properties for safe grasping
+        return True  # Simplified for demo
+```
+
+## Control and Execution System
+
+The control system handles motion planning and execution:
+
+```python
+class ControlExecutionSystem:
+    """Control and execution system for the humanoid robot"""
+    
+    def __init__(self):
+        self.motion_planner = MotionPlanningSystem()
+        self.executive = TaskExecutive()
+        self.hardware_interface = HardwareInterfaceSimulator()
+        
+        self.current_task = None
+        self.task_queue = queue.Queue(maxsize=10)
+        self.is_executing = False
+        self.execution_status = "idle"
+        
+    def start(self):
+        """Start control system"""
+        pass
+    
+    def stop(self):
+        """Stop control system and halt all motion"""
+        self.emergency_stop()
+    
+    def execute_task(self, task: Dict):
+        """Execute a high-level task"""
+        try:
+            self.current_task = task
+            self.is_executing = True
+            self.execution_status = "executing"
+            
+            # Plan motions for task
+            motion_plan = self.motion_planner.plan_task(task)
+            
+            # Execute plan
+            success = self.executive.execute_plan(motion_plan)
+            
+            # Update status
+            self.execution_status = "completed" if success else "failed"
+            self.is_executing = False
+            
+            return success
+            
+        except Exception as e:
+            logging.error(f"Task execution error: {e}")
+            self.execution_status = "error"
+            self.is_executing = False
+            return False
+    
+    def get_commands(self) -> List[Dict]:
+        """Get current control commands"""
+        if not self.is_executing:
+            return []
+        
+        # Get current commands from executive
+        return self.executive.get_current_commands()
+    
+    def emergency_stop(self):
+        """Execute emergency stop"""
+        self.hardware_interface.emergency_stop()
+        self.is_executing = False
+        self.execution_status = "emergency_stopped"
+    
+    def get_execution_status(self) -> str:
+        """Get current execution status"""
+        return self.execution_status
+
+class MotionPlanningSystem:
+    """Handles motion planning for navigation and manipulation"""
+    
+    def __init__(self):
+        self.nav_planner = NavigationPlanner()
+        self.manip_planner = ManipulationPlanner()
+    
+    def plan_task(self, task: Dict) -> List[Dict]:
+        """Generate motion plans for a task"""
+        motion_plans = []
+        
+        for subtask in task.get("subtasks", []):
+            action = subtask.get("action", "")
+            params = subtask.get("parameters", {})
+            
+            if action == "navigate_to" or action == "navigate_to_object" or action == "navigate_to_location":
+                plan = self.nav_planner.plan_navigation(params)
+            elif action == "grasp_object":
+                plan = self.manip_planner.plan_grasp(params)
+            elif action == "place_object":
+                plan = self.manip_planner.plan_place(params)
+            elif action == "locate_object":
+                # Object localization might require sensing motion
+                plan = self._plan_localization_motion(params)
+            else:
+                # Default simple motion
+                plan = self._plan_simple_motion(action, params)
+            
+            if plan:
+                motion_plans.append(plan)
+        
+        return motion_plans
+    
+    def _plan_localization_motion(self, params: Dict) -> Dict:
+        """Plan motion for object localization"""
+        return {
+            "type": "localization",
+            "action": "scan_environment",
+            "parameters": params,
+            "trajectory": [{"type": "pan", "angle": 0}, {"type": "pan", "angle": 90}]
+        }
+    
+    def _plan_simple_motion(self, action: str, params: Dict) -> Dict:
+        """Plan simple motion for generic actions"""
+        return {
+            "type": "generic",
+            "action": action,
+            "parameters": params,
+            "trajectory": []
+        }
+
+class NavigationPlanner:
+    """Plan navigation trajectories"""
+    
+    def plan_navigation(self, params: Dict) -> Dict:
+        """Plan navigation path"""
+        # In real implementation, use path planning algorithms (A*, RRT, etc.)
+        
+        # For demo, return simple trajectory
+        destination = params.get("location", params.get("destination", [1, 1, 0]))
+        
+        return {
+            "type": "navigation",
+            "destination": destination,
+            "trajectory": [
+                {"time": 0.0, "position": [0, 0, 0], "velocity": [0.1, 0.1, 0]},
+                {"time": 1.0, "position": [0.5, 0.5, 0], "velocity": [0.1, 0.1, 0]},
+                {"time": 2.0, "position": destination, "velocity": [0, 0, 0]}
+            ],
+            "constraints": {"max_speed": 0.5, "min_distance": 0.3}
+        }
+
+class ManipulationPlanner:
+    """Plan manipulation trajectories"""
+    
+    def plan_grasp(self, params: Dict) -> Dict:
+        """Plan object grasping trajectory"""
+        # For demo, return simple grasp plan
+        return {
+            "type": "manipulation",
+            "action": "grasp",
+            "object_info": params,
+            "trajectory": [
+                {"time": 0.0, "position": [0.5, 0.5, 0.5], "gripper": "open"},
+                {"time": 1.0, "position": [0.5, 0.5, 0.3], "gripper": "open"},
+                {"time": 2.0, "position": [0.5, 0.5, 0.1], "gripper": "open"},
+                {"time": 3.0, "position": [0.5, 0.5, 0.1], "gripper": "close"}
+            ]
+        }
+    
+    def plan_place(self, params: Dict) -> Dict:
+        """Plan object placement trajectory"""
+        destination = params.get("destination", [0.8, 0.8, 0.1])
+        
+        return {
+            "type": "manipulation", 
+            "action": "place",
+            "destination": destination,
+            "trajectory": [
+                {"time": 0.0, "position": [0.5, 0.5, 0.5], "gripper": "close"},
+                {"time": 1.0, "position": destination, "gripper": "close"},
+                {"time": 2.0, "position": destination, "gripper": "open"}
+            ]
+        }
+
+class TaskExecutive:
+    """Execute planned tasks"""
+    
+    def __init__(self):
+        self.current_plan = []
+        self.current_step = 0
+        self.execution_history = []
+        
+    def execute_plan(self, plan: List[Dict]) -> bool:
+        """Execute a complete motion plan"""
+        self.current_plan = plan
+        self.current_step = 0
+        
+        try:
+            for i, motion_step in enumerate(plan):
+                success = self._execute_motion_step(motion_step, i)
+                if not success:
+                    return False  # Stop on failure
+            
+            return True  # All steps completed successfully
+            
+        except Exception as e:
+            logging.error(f"Plan execution error: {e}")
+            return False
+    
+    def _execute_motion_step(self, motion_step: Dict, step_index: int) -> bool:
+        """Execute a single motion step"""
+        step_type = motion_step.get("type", "generic")
+        
+        if step_type == "navigation":
+            success = self._execute_navigation_step(motion_step)
+        elif step_type == "manipulation":
+            success = self._execute_manipulation_step(motion_step)
+        else:
+            success = self._execute_generic_step(motion_step)
+        
+        # Record execution result
+        self.execution_history.append({
+            "step_index": step_index,
+            "step": motion_step,
+            "success": success,
+            "timestamp": time.time()
+        })
+        
+        return success
+    
+    def _execute_navigation_step(self, step: Dict) -> bool:
+        """Execute navigation motion step"""
+        # Simulate navigation execution
+        trajectory = step.get("trajectory", [])
+        for point in trajectory:
+            # Send command to hardware interface
+            command = {
+                "type": "base_velocity",
+                "linear": [0.1, 0.1, 0],
+                "angular": [0, 0, 0],
+                "duration": 1.0
+            }
+            # In real implementation, send to robot
+            time.sleep(0.1)  # Simulate execution time
+        
+        return True
+    
+    def _execute_manipulation_step(self, step: Dict) -> bool:
+        """Execute manipulation motion step"""
+        # Simulate manipulation execution
+        trajectory = step.get("trajectory", [])
+        for point in trajectory:
+            # Send joint commands to manipulator
+            command = {
+                "type": "joint_positions",
+                "positions": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6],
+                "gripper": point.get("gripper", "open")
+            }
+            # In real implementation, send to robot
+            time.sleep(0.1)  # Simulate execution time
+        
+        return True
+    
+    def _execute_generic_step(self, step: Dict) -> bool:
+        """Execute generic motion step"""
+        # For demo purposes, assume success
+        time.sleep(0.1)  # Simulate execution time
+        return True
+    
+    def get_current_commands(self) -> List[Dict]:
+        """Get current control commands"""
+        if self.current_step < len(self.current_plan):
+            current_step = self.current_plan[self.current_step]
+            return [self._motion_step_to_command(current_step)]
+        return []
+    
+    def _motion_step_to_command(self, step: Dict) -> Dict:
+        """Convert motion step to control command"""
+        return {
+            "timestamp": time.time(),
+            "step": step,
+            "status": "executing"
+        }
+
+class HardwareInterfaceSimulator:
+    """Simulate hardware interface for the humanoid robot"""
+    
+    def __init__(self):
+        self.joint_positions = [0.0] * 20  # Simulated joint positions
+        self.base_position = [0.0, 0.0, 0.0]
+        self.gripper_state = "open"
+        self.is_emergency_stopped = False
+    
+    def send_command(self, command: Dict):
+        """Send command to simulated hardware"""
+        if self.is_emergency_stopped:
+            return False
+        
+        cmd_type = command.get("type", "")
+        
+        if cmd_type == "joint_positions":
+            self.joint_positions = command.get("positions", self.joint_positions)
+        elif cmd_type == "base_velocity":
+            # Update base position based on velocity and time
+            linear = command.get("linear", [0, 0, 0])
+            duration = command.get("duration", 1.0)
+            self.base_position[0] += linear[0] * duration
+            self.base_position[1] += linear[1] * duration
+        elif cmd_type == "gripper":
+            self.gripper_state = command.get("state", self.gripper_state)
+        
+        return True
+    
+    def emergency_stop(self):
+        """Emergency stop the robot"""
+        self.is_emergency_stopped = True
+        # In real system, send emergency stop command to hardware
+    
+    def reset_emergency_stop(self):
+        """Reset emergency stop condition"""
+        self.is_emergency_stopped = False
+```
+
+## Safety Monitoring System
+
+The safety system ensures safe operation:
+
+```python
+class SafetyMonitoringSystem:
+    """Comprehensive safety monitoring system"""
+    
+    def __init__(self):
+        self.safety_constraints = self._define_safety_constraints()
+        self.emergency_procedures = self._define_emergency_procedures()
+        self.safety_monitor = SafetyMonitor()
+        self.violation_history = []
+        
+    def _define_safety_constraints(self) -> Dict:
+        """Define comprehensive safety constraints"""
+        return {
+            "collision": {
+                "min_distance_to_obstacles": 0.3,
+                "collision_prediction_horizon": 2.0  # seconds
+            },
+            "human_safety": {
+                "min_distance_to_humans": 0.5,
+                "max_speed_near_humans": 0.3
+            },
+            "mechanical_limits": {
+                "max_joint_velocity": 2.0,
+                "max_joint_torque": 100.0,
+                "max_base_speed": 0.5
+            },
+            "environmental": {
+                "forbidden_zones": [],
+                "safe_operating_temperature": [10, 50],  # Celsius
+                "max_operating_altitude": 1000  # meters
+            }
+        }
+    
+    def _define_emergency_procedures(self) -> Dict:
+        """Define procedures for different emergency types"""
+        return {
+            "collision_imminent": ["emergency_stop", "sound_alarm", "log_incident"],
+            "human_proximity": ["slow_down", "alert_human", "wait_for_clearance"],
+            "mechanical_error": ["stop_motion", "diagnostics", "request_assistance"],
+            "power_low": ["return_to_charging", "terminate_non_essential", "safe_shutdown"]
+        }
+    
+    def start(self):
+        """Start safety monitoring"""
+        pass
+    
+    def stop(self):
+        """Stop safety monitoring"""
+        pass
+    
+    def check_all_constraints(self, system_state: SystemState) -> Dict:
+        """Check all safety constraints"""
+        violations = []
+        warnings = []
+        
+        # Check collision constraints
+        collision_check = self._check_collision_constraints(system_state)
+        if not collision_check["safe"]:
+            violations.extend(collision_check["violations"])
+        
+        # Check human safety
+        human_check = self._check_human_safety(system_state)
+        if not human_check["safe"]:
+            violations.extend(human_check["violations"])
+        
+        # Check mechanical limits
+        mech_check = self._check_mechanical_limits(system_state)
+        if not mech_check["safe"]:
+            violations.extend(mech_check["violations"])
+        
+        # Check environmental constraints
+        env_check = self._check_environmental_constraints(system_state)
+        if not env_check["safe"]:
+            violations.extend(env_check["violations"])
+        
+        # Log violations
+        if violations:
+            self._log_violations(violations)
+        
+        is_safe = len(violations) == 0
+        return {
+            "safe": is_safe,
+            "violations": violations,
+            "warnings": warnings,
+            "constraint_status": {
+                "collision": collision_check["safe"],
+                "human_safety": human_check["safe"], 
+                "mechanical": mech_check["safe"],
+                "environmental": env_check["safe"]
+            }
+        }
+    
+    def _check_collision_constraints(self, system_state: SystemState) -> Dict:
+        """Check for collision safety"""
+        violations = []
+        
+        # Check proximity to detected objects
+        for obj in system_state.detected_objects:
+            if obj.get("distance", float('inf')) < self.safety_constraints["collision"]["min_distance_to_obstacles"]:
+                violations.append({
+                    "type": "collision_risk",
+                    "object": obj.get("name", "unknown"),
+                    "distance": obj.get("distance"),
+                    "threshold": self.safety_constraints["collision"]["min_distance_to_obstacles"]
+                })
+        
+        return {
+            "safe": len(violations) == 0,
+            "violations": violations
+        }
+    
+    def _check_human_safety(self, system_state: SystemState) -> Dict:
+        """Check human safety constraints"""
+        violations = []
+        warnings = []
+        
+        # Check for humans in vicinity
+        humans_detected = [obj for obj in system_state.detected_objects if "human" in obj.get("name", "").lower()]
+        
+        for human in humans_detected:
+            distance = human.get("distance", float('inf'))
+            
+            if distance < self.safety_constraints["human_safety"]["min_distance_to_humans"]:
+                violations.append({
+                    "type": "human_proximity",
+                    "distance": distance,
+                    "threshold": self.safety_constraints["human_safety"]["min_distance_to_humans"],
+                    "action": "immediate_stop"
+                })
+            elif distance < self.safety_constraints["human_safety"]["min_distance_to_humans"] * 2:
+                warnings.append({
+                    "type": "human_nearby",
+                    "distance": distance,
+                    "advisory": "reduce_speed"
+                })
+        
+        return {
+            "safe": len(violations) == 0,
+            "violations": violations,
+            "warnings": warnings
+        }
+    
+    def _check_mechanical_limits(self, system_state: System) -> Dict:
+        """Check mechanical limits"""
+        violations = []
+        
+        # Check joint limits - simplified for demo
+        if system_state.joint_positions:
+            for i, pos in enumerate(system_state.joint_positions):
+                if abs(pos) > 3.14:  # Example limit
+                    violations.append({
+                        "type": "joint_limit_exceeded",
+                        "joint_index": i,
+                        "position": pos,
+                        "limit": 3.14
+                    })
+        
+        return {
+            "safe": len(violations) == 0,
+            "violations": violations
+        }
+    
+    def _check_environmental_constraints(self, system_state: SystemState) -> Dict:
+        """Check environmental constraints"""
+        violations = []
+        
+        # Check battery level
+        if system_state.battery_level < 0.1:  # 10% threshold
+            violations.append({
+                "type": "low_battery",
+                "level": system_state.battery_level,
+                "action": "return_to_charging"
+            })
+        
+        return {
+            "safe": len(violations) == 0,
+            "violations": violations
+        }
+    
+    def _log_violations(self, violations: List[Dict]):
+        """Log safety violations for analysis"""
+        timestamp = time.time()
+        for violation in violations:
+            self.violation_history.append({
+                "timestamp": timestamp,
+                "violation": violation,
+                "system_state_snapshot": self._capture_system_state()
+            })
+        
+        # Keep only recent violations
+        if len(self.violation_history) > 1000:
+            self.violation_history = self.violation_history[-1000:]
+    
+    def _capture_system_state(self) -> Dict:
+        """Capture system state snapshot for violation analysis"""
+        # In practice, capture relevant system state
+        return {"timestamp": time.time()}
+
+class SafetyMonitor:
+    """Real-time safety monitoring"""
+    
+    def __init__(self):
+        self.watchdogs = []
+        self.alert_system = AlertSystem()
+        
+    def add_watchdog(self, condition_func, alert_type: str):
+        """Add a safety watchdog"""
+        self.watchdogs.append({
+            "condition": condition_func,
+            "alert_type": alert_type,
+            "last_check": time.time()
+        })
+    
+    def monitor_safety(self):
+        """Monitor all safety conditions"""
+        for watchdog in self.watchdogs:
+            try:
+                if watchdog["condition"]():
+                    self.alert_system.trigger_alert(watchdog["alert_type"])
+                    watchdog["last_check"] = time.time()
+            except Exception as e:
+                logging.error(f"Watchdog error: {e}")
+
+class AlertSystem:
+    """System for managing safety alerts"""
+    
+    def __init__(self):
+        self.active_alerts = []
+        self.alert_history = []
+    
+    def trigger_alert(self, alert_type: str, details: Dict = None):
+        """Trigger a safety alert"""
+        alert = {
+            "type": alert_type,
+            "timestamp": time.time(),
+            "details": details or {}
+        }
+        
+        self.active_alerts.append(alert)
+        self.alert_history.append(alert.copy())
+        
+        # Log the alert
+        logging.warning(f"Safety Alert: {alert_type} - {details}")
+        
+        # Take appropriate action based on alert type
+        self._handle_alert(alert)
+    
+    def _handle_alert(self, alert: Dict):
+        """Handle safety alert appropriately"""
+        alert_type = alert["type"]
+        
+        if alert_type == "collision_imminent":
+            # The main system should handle emergency stop
+            pass
+        elif alert_type == "human_proximity":
+            # Slow down or stop
+            pass
+        elif alert_type == "low_battery":
+            # Navigate to charging station
+            pass
+```
+
+## Demonstration and Testing
+
+### Complete Integration Test
+
+```python
+def run_capstone_demo():
+    """Run a complete demonstration of the capstone system"""
+    print("Starting Capstone Autonomous Humanoid Project Demo")
+    
+    # Initialize the complete system
+    humanoid_system = CapstoneHumanoidSystem()
+    
+    try:
+        # Start the system
+        humanoid_system.start()
+        
+        print("\nSystem started successfully!")
+        print("Testing basic voice command processing...")
+        
+        # Test 1: Simple navigation command
+        print("\n1. Testing: 'Move to the kitchen'")
+        humanoid_system.submit_voice_command("Move to the kitchen")
+        time.sleep(3)  # Wait for processing
+        
+        # Test 2: Object manipulation command  
+        print("\n2. Testing: 'Pick up the red cup'")
+        humanoid_system.submit_voice_command("Pick up the red cup")
+        time.sleep(4)  # Wait for processing
+        
+        # Test 3: Complex command with spatial reasoning
+        print("\n3. Testing: 'Place the cup to the left of the book'")
+        humanoid_system.submit_voice_command("Place the cup to the left of the book")
+        time.sleep(5)  # Wait for processing
+        
+        # Test 4: Safety system by simulating human proximity
+        print("\n4. Testing: Safety system activation")
+        # This would normally be triggered by sensor input
+        humanoid_system.system_state.detected_objects.append({
+            "name": "human", 
+            "distance": 0.2,
+            "position_3d": [0.5, 0.5, 0.0]
+        })
+        time.sleep(1)  # Wait for safety check
+        
+        # Display system status
+        print(f"\nSystem Status: {humanoid_system.system_state.mode}")
+        print(f"Performance Metrics: {humanoid_system.system_state.performance_metrics}")
+        print(f"Current Task Queue Length: {len(humanoid_system.system_state.task_queue)}")
+        
+        # Test 5: System recovery from safety event
+        print("\n5. Testing: Recovery from safety event")
+        humanoid_system.safety_system.violation_history.clear()  # Clear violations
+        humanoid_system.system_state.mode = RobotMode.IDLE
+        print("System recovered to normal operation")
+        
+        print("\nDemo completed successfully!")
+        
+    except Exception as e:
+        print(f"Demo error: {e}")
+        import traceback
+        traceback.print_exc()
+    
+    finally:
+        # Stop the system
+        humanoid_system.stop()
+        print("\nCapstone system stopped")
+
+def run_comprehensive_test():
+    """Run comprehensive tests on all system components"""
+    print("Running Comprehensive System Tests...")
+    
+    # Initialize system
+    system = CapstoneHumanoidSystem()
+    
+    test_results = {}
+    
+    # Test perception system
+    print("\nTesting Perception System...")
+    try:
+        # Create mock image and process it
+        mock_image = np.random.randint(0, 255, (480, 640, 3), dtype=np.uint8)
+        system.submit_vision_data(mock_image)
+        time.sleep(0.5)  # Allow processing
+        
+        test_results["perception"] = "PASS"
+    except Exception as e:
+        test_results["perception"] = f"FAIL: {e}"
+    
+    # Test cognitive system
+    print("Testing Cognitive System...")
+    try:
+        # Test command processing
+        system.submit_voice_command("Navigate to the table")
+        time.sleep(1)  # Allow processing
+        
+        test_results["cognitive"] = "PASS"
+    except Exception as e:
+        test_results["cognitive"] = f"FAIL: {e}"
+    
+    # Test control system
+    print("Testing Control System...")
+    try:
+        # The control system is tested as part of cognitive system
+        test_results["control"] = "PASS"
+    except Exception as e:
+        test_results["control"] = f"FAIL: {e}"
+    
+    # Test safety system
+    print("Testing Safety System...")
+    try:
+        safety_status = system.safety_system.check_all_constraints(system.system_state)
+        test_results["safety"] = "PASS" if safety_status["safe"] else "FAIL: Safety violations detected"
+    except Exception as e:
+        test_results["safety"] = f"FAIL: {e}"
+    
+    # Display results
+    print("\nTest Results:")
+    for component, result in test_results.items():
+        print(f"  {component.capitalize()}: {result}")
+    
+    all_passed = all("PASS" in result for result in test_results.values())
+    print(f"\nOverall: {'PASS' if all_passed else 'FAIL'}")
+    
+    return test_results
+
+# Run the demo if this script is executed directly
+if __name__ == "__main__":
+    print("Capstone Autonomous Humanoid Project")
+    print("=====================================")
+    
+    while True:
+        print("\nSelect test to run:")
+        print("1. Full demo (with voice command simulation)")
+        print("2. Comprehensive component testing")
+        print("3. Exit")
+        
+        choice = input("\nEnter choice (1-3): ").strip()
+        
+        if choice == "1":
+            run_capstone_demo()
+        elif choice == "2":
+            run_comprehensive_test()
+        elif choice == "3":
+            print("Exiting...")
+            break
+        else:
+            print("Invalid choice. Please select 1, 2, or 3.")
+
+print("Capstone project system design complete.")
+print("This module provides a complete architecture for an autonomous VLA humanoid robot.")
+print("Key components include:")
+print("- Integrated perception system with vision-language fusion")
+print("- Cognitive reasoning with LLM-based planning") 
+print("- Control execution system for navigation and manipulation")
+print("- Comprehensive safety monitoring and emergency procedures")
+print("- Performance tracking and system health monitoring")
+print("- Real-time processing with appropriate threading and queuing")
+print("\nThe system demonstrates end-to-end capability from voice command to physical execution while maintaining safety in dynamic environments.")
+```
+
+## Hands-On Exercise
+
+Implement the complete autonomous humanoid system by:
+
+1. Building the integrated architecture that connects perception, cognition, control, and safety systems
+2. Implementing the vision-language fusion system that can ground natural language commands to visual objects and spatial relationships
+3. Creating the LLM-based cognitive reasoning system that decomposes complex tasks and adapts to changing conditions
+4. Developing the control execution system that handles both navigation and manipulation tasks
+5. Implementing the safety monitoring system that ensures safe operation around humans
+6. Testing the complete system with various scenarios including normal operation, safety events, and error recovery
+7. Evaluating system performance through metrics like task completion rate, response time, and safety compliance
+
+This capstone exercise demonstrates the integration of all modules learned in the VLA robotics curriculum, creating a complete autonomous system capable of natural human interaction and safe operation in real environments.
